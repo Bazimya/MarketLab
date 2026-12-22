@@ -1,0 +1,674 @@
+# MarketLab — Decision Record
+
+Format and rules: see `CLAUDE.md`, section 15. Newest entries go at the bottom.
+
+A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confirm it or change it, then record the outcome as a new entry. Do not edit an old entry silently.
+
+---
+
+## Current status (update whenever it changes)
+
+| Item | Status (2026-12-22) |
+|---|---|
+| Master instructions | Replaced by the updated version (see "Master instructions replaced") |
+| M0: strategy discovery | **Complete.** EDGE v2.1 can't be recovered (`docs/STRATEGY_DISCOVERY.md`). Reconstruction proposed, **awaiting owner decision** |
+| M1: project foundation | Complete. The owner moved on to M2 without a formal acceptance check |
+| M2: historical data engine | Complete (owner moved on to M4). Built on synthetic fixtures; **not yet verified against a real MT5 export** |
+| M4: backtesting engine | Complete (owner moved on to M5). Tested only with fictional instruments and hand-made proposals; **no strategy result exists** |
+| M5: validation and verdict | **Machinery complete, awaiting owner acceptance check** (160 tests passing in total). Tested only on a synthetic random walk with a test-only strategy. **No research verdict exists**: no approved strategy, no real data, and the inputs below are missing. M5 is a decision point; nothing further is started |
+| M3: strategy implementation | **MLH-1 v0.1 implemented, awaiting owner acceptance check** (194 tests passing in total, including the `validate` command). Rules approved 2026-12-22. Tested on hand-built and synthetic bars only; **no backtest on real gold data exists** |
+| Owner inputs outstanding | Broker and XAUUSD specs (with costs); broker timezone; research periods and holdout; account and risk settings; acceptance criteria; MT5 sample exports |
+
+---
+
+### Decision: Initial project scope
+
+**Date:** 2026-12-22
+
+**Decision:** MarketLab is a research and historical-testing application only. In scope: XAUUSD historical data, Blackswan's EDGE Strategy v2.1, signal generation, backtesting with realistic costs, risk and position sizing for backtests, experiment tracking, validation and reports. Out of scope: live trading, order execution, broker or MT5 order connections, real-time feeds, in-app AI/LLM calls, machine-learning predictions, paid services. Any of these needs a separate written scope and approval.
+
+**Reason:** The project's purpose is to find out, with evidence, whether EDGE v2.1 has an edge after costs. Execution features would add risk and complexity before that question is answered.
+
+**Alternatives considered:** Building research and execution together, which was rejected by the owner's master instructions.
+
+**Impact:** Affects all milestones (M0–M5). The research engine must run without MT5 installed.
+
+---
+
+### Decision: CLAUDE.md governs all sessions
+
+**Date:** 2026-12-22
+
+**Decision:** The root `CLAUDE.md` holds the owner's master instructions word for word. Every session reads it first. It takes precedence over `docs/PROJECT_BRIEF_ORIGINAL.md` if that file is ever added and the two conflict.
+
+**Reason:** Owner instruction (Stage B).
+
+**Alternatives considered:** None.
+
+**Impact:** Changing `CLAUDE.md` is itself a decision and must be recorded here.
+
+---
+
+### Decision: Strategy source material is missing, so M0 Stage C is blocked
+
+**Date:** 2026-12-22
+
+**Decision:** M0 Stage C (writing `docs/EDGE_RULES.md`) waits until the owner supplies the EDGE v2.1 rules. No rules will be written from general trading knowledge or internet descriptions.
+
+**Reason:** None of the expected sources exist: `docs/PROJECT_BRIEF_ORIGINAL.md`, `docs/PREP_ANSWERS.md`, `docs/EDGE_v2.1.pdf`, `docs/edge_screenshots/`. These places were searched on 2026-12-22:
+- the project folder;
+- `~/Desktop`, `~/Downloads` and `~/Documents` by file name;
+- the whole home folder by file name;
+- Spotlight's index of file names and contents;
+- recent PDFs, including iCloud Drive and messaging-app folders;
+- the owner's connected Gmail.
+
+The owner confirmed that nothing exists locally. One web search found no public source matching "Blackswan EDGE Strategy v2.1". Results for other, unrelated gold strategies were ignored, as `CLAUDE.md` section 5 forbids filling gaps from internet descriptions.
+
+**Alternatives considered:**
+1. Reconstruct the rules from similar strategies found online. Rejected because it breaks the research-integrity rules and would test a strategy that isn't EDGE v2.1.
+2. Let the owner's own written description or interview answers become the authoritative source. This is proposed and waiting for the owner's choice. Under `CLAUDE.md` section 5, the owner's clarifications already count as an authoritative source.
+
+**Impact:** M1 cannot start under the milestone rules until `EDGE_RULES.md` is approved, unless the owner records a decision to reorder milestones.
+
+---
+
+### Decision: Repository layout — one Python project at the MarketLab root (PROVISIONAL)
+
+**Date:** 2026-12-22
+
+**Decision:** Build MarketLab as a single Python project in the `MarketLab/` root git repo, using the structure in `CLAUDE.md` section 7. The existing nested repos `MarketLab_back/` and `MarketLab_front/` (each holds only a README and has its own GitHub remote) stay untouched. Deleting or archiving them needs separate approval. The uncommitted deletion of the root `README.md` is also left as it is until the owner confirms it was intended.
+
+**Reason:** The architecture is one Python package, with Streamlit added later as a viewer inside it. A front-end/back-end split across separate repos doesn't match, and nested repos make git status confusing.
+
+**Alternatives considered:** (a) build inside `MarketLab_back/`; (b) keep the front/back split.
+
+**Impact:** This decides where all code, config and docs live. When M1 creates `.gitignore`, it must exclude the nested repos from the root repo unless the owner decides otherwise.
+
+---
+
+### Decision: Python 3.12 for the project environment (PROVISIONAL)
+
+**Date:** 2026-12-22
+
+**Decision:** Use Python 3.12, which is already installed at `/usr/local/bin/python3.12`, for the project's virtual environment. The machine's default is Python 3.14.0.
+
+**Reason:** 3.12 meets the "3.11 or newer" requirement and is the most mature installed version. The scientific packages are most likely to have ready-built wheels for it on an Intel (x86_64) Mac. This compatibility has **not yet been tested**. M1 will install the pinned packages and run the tests before `requirements.txt` is finalised.
+
+**Alternatives considered:** 3.13 (also installed), 3.14 (the default; newest, so the most compatibility risk), 3.11 (not installed, but `uv` could install it).
+
+**Impact:** M1 environment setup. If verification fails, record the change here.
+
+---
+
+### Decision: Keep strategy source material out of git (PROVISIONAL)
+
+**Date:** 2026-12-22
+
+**Decision:** When the strategy PDF and screenshots are added, `.gitignore` excludes them. Rules in `docs/EDGE_RULES.md` cite them by page or filename, without copying large passages.
+
+**Reason:** The material may be someone else's paid or private content, and the project has GitHub remotes. The owner has not yet said whether those repos are public.
+
+**Alternatives considered:** Committing them, which is acceptable only if the owner confirms the repo is private and that they are allowed to store the material.
+
+**Impact:** M1 `.gitignore` contents. Reproducibility depends on the owner keeping a local copy.
+
+---
+
+### Decision: Master instructions replaced
+
+**Date:** 2026-12-22
+
+**Decision:** The owner supplied updated master instructions, and they replace the earlier version in `CLAUDE.md`. Main changes:
+- Strategy discovery is now M0.
+- The foundation (M1) and data engine (M2) no longer wait for strategy rules.
+- The rules document is now `docs/STRATEGY_RULES.md`, not `EDGE_RULES.md`.
+- If EDGE v2.1 can't be recovered, any replacement must be a separately named new strategy.
+
+**Reason:** The owner confirmed they don't have the EDGE v2.1 source material and don't remember where they encountered it.
+
+**Alternatives considered:** Keeping the earlier instructions, which would have blocked all development.
+
+**Impact:**
+- The earlier entry "Strategy source material is missing, so M0 Stage C is blocked" is **superseded**. Its search record is still accurate and continues in `docs/STRATEGY_DISCOVERY.md`.
+- `EDGE_RULES.md` won't be created.
+
+---
+
+### Decision: Owner approval and delegation of open choices
+
+**Date:** 2026-12-22
+
+**Decision:** The owner approved the Stage B plan for M0 and M1 and asked for the work to be done without further questions. That turns the three PROVISIONAL decisions above (repo layout, Python 3.12, strategy material kept out of git) into **adopted** decisions. The owner can still reverse any of them.
+
+**Reason:** Owner instruction: "implement everything in the best way, later tell me how it went".
+
+**Alternatives considered:** Pausing for each choice, which the owner declined.
+
+**Impact:**
+- `.gitignore` excludes `MarketLab_back/`, `MarketLab_front/` and `docs/strategy_sources/`.
+- A new root `README.md` replaces the deleted one. The deleted version held only a heading and stray `git remote` output.
+- Nothing has been committed to git. Committing is left to the owner.
+
+---
+
+### Decision: M0 conclusion — EDGE v2.1 can't be recovered
+
+**Date:** 2026-12-22
+
+**Decision:**
+- Mark Blackswan's EDGE Strategy v2.1 as unrecoverable from available sources.
+- Don't implement it.
+- Propose a separately named reconstruction project. The working name is `MLH-1 v0.1`, built from the owner's own written trading hypothesis. It is **not approved and not started**.
+
+**Reason:**
+- Searches covered local files, email and the web (8 queries, plus 2 pages read directly).
+- No source names this strategy or gives its rules.
+- Every result was a different product that shares the words "edge" or "black swan".
+- Full record: `docs/STRATEGY_DISCOVERY.md`.
+
+**Alternatives considered:** Treating the closest name match (a TradingView author's trend-following "EDGE strategy", or the Whop "Blackswan" community) as EDGE v2.1. Rejected because CLAUDE.md §2 forbids renaming an unrelated strategy.
+
+**Impact:**
+- M3 is blocked until the owner either supplies authentic EDGE material or approves a reconstruction.
+- M1 and M2 can continue.
+
+---
+
+### Decision: Python 3.12.13 with pinned dependencies (verified)
+
+**Date:** 2026-12-22
+
+**Decision:**
+- The project environment is `.venv`, built with `/usr/local/bin/python3.12` (3.12.13).
+- Every package version is pinned in `requirements.txt`.
+- Direct dependencies:
+  - pandas 3.1.2
+  - numpy 2.5.5
+  - pydantic 2.14.4
+  - PyYAML 6.0.5
+  - pytest 9.2.0
+- python-dotenv is **not** installed. Nothing in scope uses secrets: broker credentials are forbidden in the current scope, so there's no `.env`.
+- Plotly and Streamlit wait until the milestones that need them.
+
+**Reason:** All of these packages installed from ready-made Intel-Mac wheels (no compiling), and the full test suite passes on 3.12. 3.14 (the system default) wasn't used: it's the newest, so it carries the most compatibility risk, and it offers nothing the project needs.
+
+**Alternatives considered:** 3.13 and 3.14 (both installed); 3.11 (not installed).
+
+**Impact:** Every command should use `.venv/bin/python`. The PROVISIONAL Python entry above is now verified.
+
+---
+
+### Decision: Configuration design — unknown means `null`, and the kind of source is always recorded
+
+**Date:** 2026-12-22
+
+**Decision:**
+- Every broker, cost and research value the owner hasn't supplied is `null`.
+- Pydantic models check types and rules when the files load.
+- Unknown keys are errors (catches typos).
+- `python -m marketlab status` lists every missing value.
+- Each instrument has a `verification_status`: missing, assumed, user_provided or broker_verified. `broker_verified` is refused while any value is missing.
+- Each cost block has a `source_category`: actual_historical, broker_specification, user_assumption or stress_test (CLAUDE.md §11).
+- The broker server timezone lives **only** in `sessions.yaml`, as an IANA zone name, so it can't be defined twice with two values.
+- Research periods must be chronological and non-overlapping.
+- Acceptance criteria marked `fixed` must be complete.
+- Cost-stress multipliers must include 1.0, 1.5 and 2.0.
+
+**Reason:** CLAUDE.md Rules 6, 7 and 10. Missing information has to stay visible and must never become a silent zero.
+
+**Alternatives considered:** Filling in typical XAUUSD values (for example a 100-ounce contract). Rejected because CLAUDE.md forbids inventing broker values, and contract specs differ by broker.
+
+**Impact:** The cost model, position sizing and backtests (M4) can't produce results until the owner supplies their broker's specifications, or explicitly approves labelled assumptions.
+
+---
+
+### Decision: Holdout protection design
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `marketlab/research/holdout.py` provides `ensure_outside_holdout()`. Every research data loader must call it.
+- It refuses:
+  - any range that shares even one UTC day with the holdout;
+  - **all** research loading while no holdout is defined;
+  - datetimes without a timezone.
+- `open_final_holdout()` is the only access route. It needs the exact sentence "I am running the final holdout evaluation" and a reason, and it logs an `accessed` event.
+- A holdout marked `contaminated` can never be opened again. A new, independent period has to be defined.
+
+**Reason:** CLAUDE.md Rule 8 requires the protection to live in code, not just in documentation. Blocking research until a holdout exists stops data from being looked at before it's set aside.
+
+**Alternatives considered:** Allowing research while no holdout is defined. Rejected because any data examined then could later be chosen as the "unseen" holdout.
+
+**Impact:** The owner must define the three research periods in `config/research.yaml` before any research run (M4/M5). M2 data import and validation isn't research and isn't blocked.
+
+---
+
+### Decision: The experiment registry is append-only, enforced by the database
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `db/marketlab.sqlite` has the tables `experiments`, `criteria_changes`, `holdout_events` and `schema_info`.
+- SQLite triggers forbid deleting from any of them.
+- They also forbid editing an experiment once it is completed, failed or abandoned, and forbid editing criteria changes or holdout events.
+- Each experiment records:
+  - git commit **and** whether there were uncommitted changes;
+  - dataset and config hashes;
+  - date range, timeframes and cost assumptions;
+  - metrics and verdict (PASS, FAIL, INCONCLUSIVE or INVALID).
+
+**Reason:** CLAUDE.md Rules 9 and 10. A trigger holds even against hand-written SQL. A rule that exists only in Python code doesn't.
+
+**Alternatives considered:** Protection only in the Python API. Rejected as too easy to bypass.
+
+**Impact:** A wrong record can't be fixed by editing it. Record a new experiment and explain the correction in its notes.
+
+---
+
+### Decision: M2 started on the owner's instruction, with no separate plan review
+
+**Date:** 2026-12-22
+
+**Decision:** The owner said "go ahead with M2 data engine". I treated that as approval to plan and implement M2 in one pass, as the owner had asked earlier ("dont ask me anything while am gone"). The plan below is recorded here instead of being presented for approval first.
+
+**Reason:** Explicit owner instruction.
+
+**Alternatives considered:** Presenting the M2 plan and waiting (CLAUDE.md §18). Not done, because the owner asked for uninterrupted work.
+
+**Impact:** The owner should review the M2 design choices below as part of the acceptance check.
+
+---
+
+### Decision: Importer built around a configurable format; MT5 layout marked unverified
+
+**Date:** 2026-12-22
+
+**Decision:**
+- New file `config/data_formats.yaml` defines import formats: delimiter, decimal mark, timestamp columns and format, and column mapping.
+- The `mt5_bars` format describes the generally documented MT5 "Export Bars" layout:
+  - tab-separated;
+  - headers `<DATE> <TIME> <OPEN> <HIGH> <LOW> <CLOSE> <TICKVOL> <VOL> <SPREAD>`;
+  - dates like `2024.01.02`, times like `00:00:00`.
+- `mt5_bars` is marked `verified: false`. Every `data validate` run prints that, and every manifest records it.
+- The file encoding (UTF-8 or UTF-16) is detected from the file, not assumed.
+
+**Reason:**
+- CLAUDE.md §10 says not to assume a CSV layout before inspecting real samples.
+- M2 says that without real samples, the importer should be built on documented fixtures plus a configurable column mapping.
+- No real export was available. The MT5 install on this Mac has no XAUUSD history.
+
+**Alternatives considered:** Hard-coding the MT5 layout. Rejected because a different export layout would need code changes rather than a config edit.
+
+**Impact:** Once the owner provides a real export, check it with `python -m marketlab data validate`, fix the format if needed, set `verified: true`, and record that here.
+
+---
+
+### Decision: Broker clock conversion — IANA zones, plus an optional whole-hour shift
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `broker_server_timezone` accepts either an IANA zone (e.g. `Europe/London`) or an IANA zone shifted by whole hours (e.g. `America/New_York +7h`).
+- The shifted form exists because some MT5 brokers keep their server clock at New York time plus 7 hours, so their trading day starts at 17:00 New York. **It isn't assumed for the owner's broker.**
+- Server times that don't exist (clock jumps forward) or happen twice (clock falls back) at a DST change get **no** UTC time and are flagged. They're never guessed.
+- Processing refuses to run while the broker clock is unresolved. Validation works without it, in server time.
+
+**Reason:** CLAUDE.md §10 says never hardcode a fixed offset, follow DST rules, and mark the timezone unresolved rather than assume it. No IANA zone alone matches a "New York + 7h" clock exactly.
+
+**Alternatives considered:**
+- A fixed UTC offset. Rejected because it's wrong for half of each year.
+- Using `Europe/Athens` as an approximation. Rejected because EU and US DST change on different dates, which would misplace about 3 weeks of data a year.
+
+**Impact:** The owner must confirm the broker's server clock before `data process` can run.
+
+---
+
+### Decision: Validation flags problems and deletes nothing; resampling skips only error rows
+
+**Date:** 2026-12-22
+
+**Decision:**
+- The processed base dataset contains **every** raw row, with its original line number, its original server time, its UTC time, and a `flags` column.
+- Checks and severities are listed in `marketlab/data/validation.py`:
+  - **error:** unparseable value, missing or impossible price, conflicting duplicate, unsorted, misaligned timestamp, negative volume or spread, impossible local time.
+  - **warning:** identical duplicate, Saturday bar, first bar after a non-weekend gap, outlier move or range, zero tick volume, missing volume.
+  - **info:** weekend gaps, absent columns, no ask prices.
+- Outliers are bars more than `outlier_threshold` (default 10) robust standard deviations from typical, measured with the median absolute deviation. They're only flagged, never removed.
+- Resampling skips error rows, counts repeated identical duplicates once, and records every exclusion in the derived dataset's manifest.
+- Every candle carries `source_bar_count`, `expected_source_bars` and `complete`. Empty periods produce **no** candle.
+- Candle boundaries default to the broker server clock, matching how MT5 draws H4 and D1 candles. UTC boundaries are available as an option.
+- Spread is aggregated as both the min and the max of the source bars, because the exact meaning of MT5's per-bar spread value hasn't been verified.
+
+**Reason:** CLAUDE.md Rule 2 and §10 say flag rather than delete, and never fabricate candles.
+
+**Alternatives considered:**
+- Dropping bad rows during import. Rejected because it breaks raw-data traceability.
+- Forward-filling gaps. Rejected because it fabricates prices.
+
+**Impact:** Later milestones (M3/M4) must decide explicitly how to treat flagged rows and incomplete candles. That decision belongs in this file.
+
+---
+
+### Decision: Raw files and processed outputs are write-once
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `data import` copies an export into `data/raw/<INSTRUMENT>/`, verifies the copy byte-for-byte (SHA-256), makes it read-only, and writes an import record to `data/manifests/raw/`.
+- A different file with an existing name is refused.
+- Processing:
+  - only reads files inside `data/raw/`;
+  - re-hashes the raw file afterwards to prove it wasn't changed;
+  - never overwrites a processed file whose content differs.
+- `dataset_id` = instrument, timeframe, raw-file hash and processing-settings hash. A re-run gives the same dataset, and changed settings give a new one.
+- Processed data is CSV, which avoids adding a Parquet library.
+
+**Reason:** CLAUDE.md Rule 1 (raw data is immutable, and nothing is silently replaced) and the reproducibility requirement.
+
+**Alternatives considered:** Parquet output (faster and smaller, but needs `pyarrow`, an extra ~40 MB dependency). Can be reconsidered when dataset sizes call for it.
+
+**Impact:** To change a processed dataset, change a setting: that produces a new dataset id.
+
+---
+
+### Decision: M4 started on the owner's instruction, with no separate plan review
+
+**Date:** 2026-12-22
+
+**Decision:** The owner said "go ahead with M4 backtest engine". Implemented in one pass, like M2. The design choices are recorded below for review at the acceptance check.
+
+**Reason:** Explicit owner instruction.
+
+**Alternatives considered:** Presenting a plan first (CLAUDE.md §18).
+
+**Impact:** Review the execution model below before any real backtest.
+
+---
+
+### Decision: Execution model for the backtest (conservative by default)
+
+**Date:** 2026-12-22
+
+**Decision:**
+- **Prices and spread.** Bar prices are treated as **bid** prices, and ask = bid + that bar's spread. Longs buy at the ask and exit at the bid. Shorts sell at the bid and exit at the ask. Stops and targets are checked against the price the exit would actually trade at.
+- **Timing.** Bars are stamped with their open time. A signal from bar t is known when bar t closes, so the entry is a market order at the open of the first bar starting at or after t + one timeframe. Position size uses the signal bar's close, the last known price.
+- **Stops.** Filled at the stop minus slippage. If a bar opens beyond the stop, the fill is that worse open price.
+- **Targets.** Filled exactly at the target, with no slippage. A favourable gap is **never** credited.
+- **Stop and target in the same bar.** The stop is assumed first, and the trade is marked ambiguous (Rule 5).
+- **End of data.** An open position is closed at the last close with slippage, and marked `end_of_data`.
+- **Positions.** One position at a time. Every rejected proposal is kept, with its reason.
+- **Supported orders.** Market entries only. Limit and stop entry orders, break-even, partial exits and trailing stops will be added only when an approved strategy needs them.
+
+**Reason:** CLAUDE.md Rules 4, 5 and 6 and §12. Where the data can't settle a question, the less favourable outcome is used.
+
+**Alternatives considered:**
+- Filling at the signal bar's close. Rejected because that close isn't known until the bar ends, so acting on it would use information from later than the decision.
+- Using mid prices. Rejected because they understate costs.
+
+**Impact:** Results will be somewhat pessimistic compared with real execution. That's intended.
+
+---
+
+### Decision: Position sizing rules
+
+**Date:** 2026-12-22
+
+**Decision:**
+- lots = (balance × risk %) ÷ (stop distance ÷ tick_size × tick_value), **rounded down** to the volume step.
+- A size below the minimum lot is **rejected**, never rounded up.
+- A size above the maximum lot is capped and flagged.
+- The stop distance is measured from the expected entry price, which includes the spread for longs. Commission and slippage are not included in it, so the actual loss at the stop can be a little larger than the risk budget. Reports show actual results.
+- Sizing compounds on the closed-trade balance.
+- No pip-value shortcut: all money maths uses the configured tick_size and tick_value (Rule 7).
+
+**Reason:** CLAUDE.md §12 (position sizing) and Rule 7.
+
+**Alternatives considered:** Rounding to the nearest lot. Rejected because it can exceed the risk limit.
+
+**Impact:** The owner must confirm the risk model (balance-based, compounding) when fixing `research.yaml`.
+
+---
+
+### Decision: Cost model details
+
+**Date:** 2026-12-22
+
+**Decision:**
+- Any missing cost setting **blocks** the backtest. It is never treated as zero. The broker server clock is required too, for swap.
+- A zero-cost run must be requested explicitly, and its report is titled "ZERO-COST COMPARISON ONLY".
+- The spread multiplier exists for the M5 stress tests.
+- **Commission:** per lot per side (doubled for a round trip) or per lot round trip.
+- **Commission currency:** must equal the account currency, because no FX conversion is done.
+- **Swap methods:** `points` and `money_per_lot` are supported. `percent_per_year` is refused until a day-count convention is specified.
+- **ASSUMPTION — swap day counting:**
+  - A rollover closes the calendar day just before the rollover moment on the server clock.
+  - Rollovers that close a Saturday or Sunday aren't charged.
+  - The rollover closing `triple_swap_day` counts 3x.
+  - This must be checked against the broker's rules.
+
+**Reason:** CLAUDE.md Rule 6 and §11.
+
+**Alternatives considered:** Assuming zero commission or swap when unknown. Forbidden by Rule 6.
+
+**Impact:** No backtest on the real config is possible until the owner supplies the broker's cost specifications.
+
+---
+
+### Decision: Datasets with error-flagged rows need an explicit exclusion
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `load_processed_dataset()` refuses a processed dataset that contains error-flagged rows, unless the caller passes `exclude_error_rows=True`.
+- Excluded rows are counted and stored with the experiment's metrics (`data_info`).
+- Warning-flagged rows (outliers, Saturday bars and so on) stay in the data.
+- The backtest itself also refuses bar data that is unsorted, duplicated, missing prices or impossible.
+
+**Reason:** This settles the open question from M2 ("later milestones must decide how to treat flagged rows") while keeping every exclusion explicit and recorded (Rule 2).
+
+**Alternatives considered:** Silently skipping bad rows. Rejected.
+
+**Impact:** Excluded rows leave time gaps, which the engine handles as normal gaps.
+
+---
+
+### Decision: Reports and metrics
+
+**Date:** 2026-12-22
+
+**Decision:**
+- Every experiment writes `reports/<experiment_id>.txt` and `.html`. The HTML is self-contained, with an SVG equity curve and no plotting library.
+- Reports include: strategy and version, dataset id and hash, bar range, settings, cost assumptions with their source categories, sample-size statement, rejected proposals by reason, all CLAUDE.md §12 metrics with plain-English explanations, breakdowns by direction, year, month and session, the assumptions, and the limitations.
+- Drawdown is measured on the closed-trade balance, and that limitation is stated in each report.
+- A single backtest records **no verdict**. PASS, FAIL, INCONCLUSIVE and INVALID are reserved for M5 against the fixed criteria.
+
+**Reason:** CLAUDE.md Rule 12 and §12.
+
+**Alternatives considered:** Plotly charts. Deferred to avoid a dependency while a simple SVG is enough.
+
+**Impact:** M5 builds walk-forward, cost-stress and verdict logic on top of `run_experiment`.
+
+---
+
+### Decision: M5 started without a separate plan review
+
+**Date:** 2026-12-22
+
+**Decision:** The owner wrote "go ahead with M5 validation". As with M2 and M4, the plan was not presented for separate approval first. The milestone was built under the standing delegation, and every design choice is recorded below so it can be reviewed and changed.
+
+**Reason:** The owner's instruction and earlier delegation ("implement everything in the best way").
+
+**Alternatives considered:** Stopping to present a plan first (CLAUDE.md §18). Not done, given the explicit go-ahead.
+
+**Impact:** Every entry below is **PROVISIONAL** until the owner's acceptance check.
+
+---
+
+### Decision: Validation design (walk-forward, cost stress, parameters, verdict) — PROVISIONAL
+
+**Date:** 2026-12-22
+
+**Decision:** `marketlab/research/validation.py`, `run_validation()`:
+- **Refuses to start** unless the instrument specification and costs, broker timezone, account and risk settings, all three periods (development, validation, holdout) and fixed acceptance criteria are all set. `python -m marketlab status` lists what is missing ("M5 validation readiness").
+- **Walk-forward:** the development period is split into N chronological, equal-length windows (default 4; leftover days go to the first windows). The strategy is run on each window separately to show whether results are stable over time. Nothing is shuffled. The strategy has no fitting step, so these are out-of-sample stability checks rather than train/test refits.
+- **Headline result = the validation period at base costs.** The verdict is judged on data the strategy was not developed on.
+- **Cost sensitivity:** the validation period is re-run at every configured spread multiplier (at least 1.0, 1.5 and 2.0), plus one **zero-cost run labelled "comparison only"**, which never drives the verdict.
+- **Parameter sensitivity:** one parameter at a time, on the **development period only**, over values the caller lists. There is no search for the best combination and no parameter run on the validation or holdout period. The results are shown, and they do not change the strategy.
+- **Warm-up:** each window may receive up to `warmup_bars` earlier bars for indicators, never later bars. Proposals whose signal falls outside the window are dropped and counted.
+- **Uncertainty:** a 95% percentile bootstrap interval for expectancy (R per trade) on the headline trades, with a fixed seed (20261222) and 10,000 resamples, so it is reproducible. It assumes trades are independent; that limitation is printed.
+- **Verdict** (`check_criteria`), in this order:
+  1. **INVALID** if the strategy version is not marked as owner-approved, or any run failed.
+  2. **INCONCLUSIVE** if there are fewer trades than `min_trades`.
+  3. **FAIL** if any fixed criterion is missed.
+  4. **PASS** otherwise, worded as "historical result only".
+- **Recording:** one summary experiment (with the verdict) plus one experiment per component run, all in the registry, so failed runs are recorded too. Text and HTML reports go to `reports/validation_<id>/`.
+- **Two optional, stricter criteria** in `config/research.yaml`: `min_ci_lower_expectancy_r` (the bootstrap lower bound must reach this value) and `must_pass_at_spread_multiplier` (profit factor and expectancy must still meet the criteria at, for example, 1.5x spread). Both are `null` (not used) until the owner sets them before testing.
+
+**Reason:** CLAUDE.md §13 and Rules 8, 9, 10 and 12. The validation period is used for the headline so the verdict is never judged on the data that shaped the strategy.
+
+**Alternatives considered:** Rolling train/test walk-forward with refitting (no fitting step exists yet; can be added if an approved strategy has fitted parameters). Grid search (rejected; it is optimisation, which §13 warns against). Judging on the development period (rejected).
+
+**Impact:** A verdict can only exist once an approved strategy (M3), a real processed dataset and all the owner inputs exist.
+
+---
+
+### Decision: Final holdout access needs a recorded grant — PROVISIONAL
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `open_final_holdout()` now returns a `HoldoutGrant`.
+- `run_experiment()` refuses any date range touching the holdout unless it is given a grant that `verify_grant()` confirms. Confirmation needs a matching "accessed" event in the registry, and the holdout must not be marked contaminated.
+- A holdout run must end inside the granted period. Warm-up bars before it are allowed.
+- `run_final_holdout_evaluation()` is the only routine that opens the holdout. It requires the exact confirmation sentence, records the access, and runs the holdout at base costs and each stress multiplier.
+- Once the holdout is marked contaminated, it refuses.
+
+**Reason:** CLAUDE.md Rule 8 says the holdout must be protected in code, not by convention. A grant object that cannot be forged without a registry record makes accidental access impossible from validation code.
+
+**Alternatives considered:** A boolean flag on `run_experiment` (rejected; too easy to pass by mistake).
+
+**Impact:** `run_validation()` never receives the holdout: a test records the latest bar the strategy ever sees and checks that it falls before the holdout starts.
+
+---
+
+### Decision: Strategy reconstruction approved as MLH-1 (day trading); rules drafted by Claude
+
+**Date:** 2026-12-22
+
+**Decision:**
+- The owner approved the reconstruction process from `docs/STRATEGY_DISCOVERY.md` §6 ("go ahead with MLH-1 reconstruction").
+- When asked where the rules should come from, the owner chose to have **Claude draft a candidate** rather than describe their own method, with **day trading** as the first style.
+- Claude drafted MLH-1 v0.1, a London opening-range breakout on M15 bars, in `docs/STRATEGY_RULES.md`. It is labelled as a new hypothesis, not EDGE, not the owner's method, and its public inspiration is cited.
+- The document's status is DRAFT. **No signal code until the owner approves it.**
+
+**Reason:** CLAUDE.md §2 and M3: a new strategy needs its own name and version, independent documentation, and owner approval before implementation.
+
+**Alternatives considered:** The owner describing their own method (offered; not chosen). A questionnaire file (offered; not chosen).
+
+**Impact:**
+- M3 can start once the rules are approved.
+- Rule R12 (time exit) needs a small extension to the M4 engine.
+- Acceptance criteria must be fixed in `config/research.yaml` before the first backtest.
+
+---
+
+### Decision: MLH-1 v0.1 rules approved
+
+**Date:** 2026-12-22
+
+**Decision:**
+- The owner approved `docs/STRATEGY_RULES.md` as written ("approved, go ahead with M3").
+- The document's status changed to APPROVED and is now frozen. A test pins its SHA-256 hash, so any edit fails the suite until MLH-1 gets a new version and a decision record.
+- `mlh1.strategy_under_test()` marks v0.1 as approved for M5.
+
+**Reason:** CLAUDE.md M3: implement only a fully approved strategy, and never change an approved version silently.
+
+**Alternatives considered:** None. This is the approval gate.
+
+**Impact:** M3 implementation started.
+
+---
+
+### Decision: MLH-1 implementation details the rules left open — PROVISIONAL
+
+**Date:** 2026-12-22
+
+**Decision:**
+1. **ATR(14)** is the simple mean of the last 14 true ranges, taken at the last opening-range bar (08:45 London). The first bar of the data has no previous close, so its true range is unknown (NaN), not estimated. If fewer than 15 bars precede 09:00, the day is skipped.
+2. **Entry window start for non-default `range_minutes`:** the window opens when the range ends (`range_start + range_minutes`). With the default 60 minutes this is exactly R5's 09:00. With 30 minutes it is 08:30, and with 90 minutes it is 09:30, so the window never overlaps the range.
+3. **Missing bars inside the entry window** are not filled in. The first available bar that closes outside the range is the signal.
+4. **Breakouts are strict:** a close exactly at the range high or low is not a breakout. The R4 size filter skips only widths *below* the threshold; equal widths pass.
+5. **Target reference:** R11 measures risk from the signal bar's close, which is a bid price. The backtest sizes longs from the ask (close + spread), so a long's *reported* planned reward:risk is slightly below 1.5. Shorts match. The rule itself is unchanged.
+6. **Bars must be M15**, aligned to :00/:15/:30/:45, and never closer than 15 minutes apart. Otherwise the strategy refuses to run.
+7. **DST:** all rule times are Europe/London clock times, converted through the IANA zone. They fall inside normal hours, so they are never skipped or repeated by a clock change.
+
+**Reason:** The approved rules don't specify these details. Each choice is the simplest reading that keeps the default behaviour exactly as written and can't use future data.
+
+**Alternatives considered:** Wilder-smoothed ATR (needs a long seed history and more assumptions). A fixed 09:00 window start for all `range_minutes` (would overlap a 90-minute range).
+
+**Impact:** The owner should confirm these details. A change to any of them is a new version (v0.2).
+
+---
+
+### Decision: Time exit added to the backtest engine (extends M4)
+
+**Date:** 2026-12-22
+
+**Decision:**
+- `TradeProposal` has an optional `exit_at` (UTC).
+- A position still open is closed at the **open** of the first bar starting at or after `exit_at`, as a market order with slippage and spread. It is marked `time_exit`.
+- A gap through the stop or target at that same open is handled first, using the existing conservative rules.
+- If `exit_at` falls after the data ends, the end-of-data rule applies.
+- A proposal whose entry bar is at or after `exit_at` is rejected with a reason.
+- Metrics count `time_exits`, and reports list the assumption.
+- Proposals without `exit_at` behave exactly as before.
+
+**Reason:** MLH-1 rule R12 (close by 16:30 London).
+
+**Alternatives considered:** Exiting at the close of the bar before `exit_at`. Rejected: the open of the exit bar is the first price available once the clock time is reached.
+
+**Impact:** Five hand-calculated engine tests. All existing tests are unchanged and pass.
+
+---
+
+### Decision: `validate` command — PROVISIONAL
+
+**Date:** 2026-12-22
+
+**Decision:** `python -m marketlab validate DATASET` runs the full M5 validation for an approved strategy (default MLH-1) and prints the verdict, every criterion check and the report paths.
+- **Readiness first:** if any input is missing it stops before reading any data (exit code 2).
+- **Datasets:**
+  - named by the id printed by `data process`, or by the CSV path in `data/processed/`;
+  - the manifest must exist, and the file's SHA-256 must match the manifest, or the dataset is refused;
+  - the timeframe must match the strategy (M15 for MLH-1);
+  - error-flagged rows are refused unless `--exclude-error-rows` is given, and the exclusion is recorded.
+- **Only directly processed datasets are accepted for now.** Resampled candles (for example M15 built from M1) are refused, because a policy for incomplete candles hasn't been agreed.
+- **Parameter sensitivity** uses the strategy's documented grid. `--no-parameter-sensitivity` skips it.
+- **Final holdout:** `--final-holdout` additionally needs the exact confirmation sentence and a `--reason`. It is recorded permanently, and `--confirm` without `--final-holdout` is refused.
+- **Exit codes:** 0 = validation ran (whatever the verdict); 1 = data problem or refusal; 2 = configuration or not ready.
+- `status` now lists the approved strategies.
+
+**Reason:** The owner asked for a command so validation doesn't need Python code.
+
+**Alternatives considered:**
+- Accepting resampled datasets, by excluding incomplete candles and using the maximum spread. Deferred: it needs the owner's agreement.
+- A separate holdout command. Rejected: one command with an explicit flag and confirmation is enough.
+
+**Impact:** Once the inputs exist, a single command gives the research verdict.
+
+---
+
+### Decision: Fix — clean datasets loaded the flags column as numbers
+
+**Date:** 2026-12-22
+
+**Decision:** `load_processed_dataset()` now reads the `flags` column as text.
+- In a dataset with no flagged rows, pandas read the empty column as numbers. Blanking it then raised a deprecation warning, and a future pandas release will turn that into an error.
+- This was found by the first end-to-end test on a clean processed file. A regression test treats warnings as errors.
+
+**Reason:** A clean dataset must never fail to load.
+
+**Alternatives considered:** None.
+
+**Impact:** No change to results. Flag handling is otherwise identical.

@@ -1,0 +1,27 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets — never commit
+.env
+
+# Market data and generated databases — never commit (CLAUDE.md §8)
+/data/
+db/*.sqlite
+db/*.sqlite-journal
+
+# Logs, reports and temporary files generated at run time
+logs/
+reports/
+*.tmp
+.DS_Store
+
+# Strategy source material (PDFs, screenshots) may be private or paid content
+# (docs/DECISIONS.md: "Keep strategy source material out of git")
+docs/strategy_sources/
+
+# Separate pre-existing git repositories, left untouched (docs/DECISIONS.md: repository layout)
+MarketLab_back/
+MarketLab_front/

@@ -1,1 +1,153 @@
-# MarketLab_front
+# MarketLab
+
+A research-first system for finding out, with evidence, whether a trading strategy has a real, repeatable edge on **XAUUSD (gold)** after realistic trading costs.
+
+MarketLab is for **historical research only**. It doesn't trade, connect to a broker, or place orders.
+
+> Project rules: [CLAUDE.md](CLAUDE.md). Decisions and current status: [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Status (2026-12-22)
+
+| Milestone | State |
+|---|---|
+| M0: strategy discovery | Done. The original "Blackswan's EDGE Strategy v2.1" **couldn't be recovered** ([report](docs/STRATEGY_DISCOVERY.md)). No strategy is approved yet. |
+| M1: project foundation | Done |
+| M2: historical data engine | Done, awaiting owner acceptance check. Built on synthetic test files; **not yet checked against a real MT5 export** |
+| M3: strategy | Blocked: no approved strategy |
+| M4: backtest engine | Done. Tested with fictional instruments and hand-made trades only; **no strategy has been backtested** |
+| M3: strategy MLH-1 v0.1 | Done, awaiting owner acceptance check. Run it with `validate`. London opening-range breakout ([docs/STRATEGY_RULES.md](docs/STRATEGY_RULES.md)); tested on hand-built and synthetic bars only, **not yet on real gold data** |
+| M5: validation and verdict | Machinery done, awaiting owner acceptance check. Tested on synthetic data with a test-only strategy; **no research verdict exists yet** |
+
+## Setup (first time)
+
+You need Python 3.12 (already installed on this Mac at `/usr/local/bin/python3.12`).
+
+```bash
+cd ~/Desktop/HUSKA/MarketLab
+/usr/local/bin/python3.12 -m venv .venv        # create the virtual environment
+.venv/bin/pip install -r requirements.txt     # install the exact pinned versions
+```
+
+## Everyday commands
+
+```bash
+.venv/bin/python -m marketlab status    # check the config and list every value still missing
+.venv/bin/python -m marketlab init-db   # create the experiment database (db/marketlab.sqlite)
+.venv/bin/python -m pytest              # run all automated tests
+```
+
+### Working with historical data (M2)
+
+```bash
+# 1. Copy an MT5 export into data/raw/ (made read-only; never overwritten)
+.venv/bin/python -m marketlab data import ~/Downloads/XAUUSD_M1.csv
+
+# 2. Check it for problems, in its own server time (no timezone needed yet)
+.venv/bin/python -m marketlab data validate data/raw/XAUUSD/XAUUSD_M1.csv --timeframe M1
+
+# 3. Build a validated UTC dataset (+ optional higher timeframes) with a manifest.
+#    Needs broker_server_timezone in config/sessions.yaml.
+.venv/bin/python -m marketlab data process data/raw/XAUUSD/XAUUSD_M1.csv --timeframe M1 --resample M5 H1 H4 D1
+```
+
+Results go to `data/processed/` (CSV) and `data/manifests/` (JSON provenance records).
+Problem rows are never deleted. They're listed in the `flags` column and the validation report.
+File layouts are defined in `config/data_formats.yaml`.
+
+`status` exits with code 0 when the config is valid and 2 when a config file has an error. The error message names the file and the bad value.
+
+### Backtesting (M4)
+
+There is no backtest command yet, because no strategy is approved. The engine is used from Python through
+`marketlab.backtest.runner.run_experiment(...)`, which:
+- checks the date range against the holdout;
+- records the experiment in the database;
+- simulates the trades with all costs;
+- writes text and HTML reports to `reports/`.
+
+It refuses to run while any broker cost value is missing. The execution rules are listed in
+[docs/DECISIONS.md](docs/DECISIONS.md) under "Execution model for the backtest".
+
+## Folder layout
+
+| Path | What lives there |
+|---|---|
+| `config/` | `instruments.yaml` (broker/contract specs), `research.yaml` (periods, holdout, criteria), `sessions.yaml` (broker timezone, sessions) |
+| `marketlab/` | The application code |
+| `marketlab/config.py` | Loads and checks the three config files |
+| `marketlab/research/registry.py` | SQLite experiment registry (append-only) |
+| `marketlab/research/holdout.py` | Final-holdout protection |
+| `marketlab/logging_setup.py` | Log format; writes to `logs/marketlab.log` |
+| `marketlab/timeutils.py` | Broker server clock ↔ UTC (daylight-saving aware) |
+| `marketlab/data/` | Import, validation, resampling, manifests (M2) |
+| `marketlab/signals.py` | The trade proposal a strategy hands to the backtest |
+| `marketlab/instruments/` | Contract maths (`model.py`) and trading costs (`costs.py`) |
+| `marketlab/risk/sizing.py` | Position sizing |
+| `marketlab/backtest/` | Trade simulator, metrics, reports, experiment runner |
+| `config/data_formats.yaml` | How to read each export layout (column names, delimiter, date format) |
+| `tests/` | Automated tests (pytest) |
+| `docs/` | Decisions, architecture, strategy discovery |
+| `db/`, `logs/`, `data/`, `reports/` | Generated at run time; **never committed** |
+
+### Strategy MLH-1 (M3)
+
+MLH-1 v0.1 is a **new** research hypothesis, not EDGE v2.1: a London opening-range breakout on M15 bars.
+Its rules are in [docs/STRATEGY_RULES.md](docs/STRATEGY_RULES.md), and its code is in `marketlab/strategies/mlh1.py`:
+- `scan_days(bars)` gives one row per day: a signal, or the reason there was none;
+- `generate(bars)` gives the trade proposals the backtest uses;
+- `strategy_under_test()` packages the strategy for M5 validation. `SENSITIVITY_GRID` holds the parameter values to check.
+
+### Validation and verdict (M5)
+
+Once your settings and data are in place, one command runs the full check:
+
+```bash
+# 1. Export M15 XAUUSD bars from MT5, then import and process them (prints the dataset id):
+.venv/bin/python -m marketlab data import ~/Downloads/XAUUSD_M15.csv
+.venv/bin/python -m marketlab data process data/raw/XAUUSD/XAUUSD_M15.csv --timeframe M15
+
+# 2. Validate MLH-1 on that dataset and print the verdict:
+.venv/bin/python -m marketlab validate <dataset id>
+```
+
+What it runs:
+- walk-forward windows over the development period;
+- the validation period at base costs (the headline result), plus 1.5x and 2x spread and a zero-cost comparison;
+- one-at-a-time parameter checks, on the development period only;
+- a bootstrap uncertainty interval;
+- a verdict of **PASS, FAIL, INCONCLUSIVE or INVALID** against the criteria fixed in `config/research.yaml`.
+
+Every run is recorded in the database, and reports go to `reports/validation_<id>/`.
+
+Useful options:
+- `--folds N`;
+- `--no-parameter-sensitivity`;
+- `--exclude-error-rows`: only after you have looked at the flagged rows; the exclusion is recorded.
+
+It refuses to start while anything is missing. `status` shows what ("M5 validation readiness").
+
+**The final holdout is never touched by `validate`.** The one-time final evaluation is:
+
+```bash
+.venv/bin/python -m marketlab validate <dataset id> --final-holdout \
+    --confirm "I am running the final holdout evaluation" --reason "why now"
+```
+
+It is recorded permanently. If the strategy is changed after seeing the holdout, that holdout is used up and a new one is needed.
+
+Datasets resampled inside MarketLab (for example M15 built from M1) aren't accepted yet. Export M15 directly from MT5.
+
+## What you need to provide next
+
+MarketLab won't invent any of these. Until you supply them, they show as `MISSING` in `status`.
+
+1. **Your broker's XAUUSD specification.** In MT5: right-click XAUUSD in Market Watch → Specification. Copy the values into `config/instruments.yaml` and fill in `specification_source`.
+2. **Your broker's server timezone** (`config/sessions.yaml`).
+3. **Research periods and the final holdout** (`config/research.yaml`). Research data loading is blocked until a holdout is defined.
+4. **Account size, risk per trade, and pass/fail criteria** (`config/research.yaml`), fixed *before* any backtest. Optionally also `min_ci_lower_expectancy_r` and `must_pass_at_spread_multiplier`.
+5. **MT5 data exports for M2.** In MT5: View → Symbols → Bars → XAUUSD → timeframe and dates → Request → Export Bars. Tick exports (bid/ask) help too, if your broker provides them.
+6. **A strategy decision:** see section 6 of [docs/STRATEGY_DISCOVERY.md](docs/STRATEGY_DISCOVERY.md).
+
+## Important
+
+A passing test suite means the software behaves as designed. It says nothing about whether any strategy is profitable. A profitable historical backtest isn't proof of future profitability.

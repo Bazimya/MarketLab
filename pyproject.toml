@@ -1,0 +1,5 @@
+# Only test settings live here. Dependencies are pinned in requirements.txt.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

@@ -1,0 +1,195 @@
+"""Tests for marketlab/config.py: loading, validation and missing-value reporting."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import pytest
+
+from marketlab.config import ConfigError, InstrumentSpec, config_hash, find_missing, load_config
+from tests.conftest import TEST_ONLY_COMPLETE_INSTRUMENT, edit_yaml
+
+
+# --- the real project configuration -------------------------------------------------
+
+
+def test_project_config_loads(config_dir: Path) -> None:
+    config = load_config(config_dir)
+    assert "XAUUSD" in config.instruments.instruments
+
+
+def test_project_config_reports_unknown_broker_values_as_missing(config_dir: Path) -> None:
+    config = load_config(config_dir)
+    missing = config.missing_report()["instruments.yaml"]
+    # Nothing about the broker is known yet, so these must be reported, never defaulted.
+    for path in ("contract_size", "tick_value", "swap.long", "commission.type", "spread.model"):
+        assert f"instruments.XAUUSD.{path}" in missing
+    assert config.instruments.instruments["XAUUSD"].verification_status == "missing"
+
+
+def test_project_config_has_no_holdout_and_criteria_not_set(config_dir: Path) -> None:
+    config = load_config(config_dir)
+    assert not config.research.periods.holdout.is_set()
+    assert config.research.acceptance_criteria.status == "not_set"
+
+
+# --- file-level errors --------------------------------------------------------------
+
+
+def test_missing_file_is_a_config_error(config_dir: Path) -> None:
+    (config_dir / "sessions.yaml").unlink()
+    with pytest.raises(ConfigError, match="not found"):
+        load_config(config_dir)
+
+
+def test_typo_in_key_is_rejected(config_dir: Path) -> None:
+    edit_yaml(config_dir / "instruments.yaml", lambda d: d["instruments"]["XAUUSD"].update({"tick_sise": 0.01}))
+    with pytest.raises(ConfigError, match="tick_sise"):
+        load_config(config_dir)
+
+
+# --- instruments ----------------------------------------------------------------------
+
+
+def test_negative_tick_size_is_rejected(config_dir: Path) -> None:
+    edit_yaml(config_dir / "instruments.yaml", lambda d: d["instruments"]["XAUUSD"].update({"tick_size": -0.01}))
+    with pytest.raises(ConfigError, match="tick_size"):
+        load_config(config_dir)
+
+
+def test_min_lot_larger_than_max_lot_is_rejected(config_dir: Path) -> None:
+    edit_yaml(
+        config_dir / "instruments.yaml",
+        lambda d: d["instruments"]["XAUUSD"].update({"min_lot": 5.0, "max_lot": 1.0}),
+    )
+    with pytest.raises(ConfigError, match="min_lot"):
+        load_config(config_dir)
+
+
+def test_broker_verified_with_missing_values_is_rejected(config_dir: Path) -> None:
+    edit_yaml(
+        config_dir / "instruments.yaml",
+        lambda d: d["instruments"]["XAUUSD"].update({"verification_status": "broker_verified"}),
+    )
+    with pytest.raises(ConfigError, match="broker_verified"):
+        load_config(config_dir)
+
+
+def test_complete_spec_may_be_broker_verified_and_has_nothing_missing() -> None:
+    spec = InstrumentSpec.model_validate(TEST_ONLY_COMPLETE_INSTRUMENT)
+    # commission type 'none' and spread model 'historical_bid_ask' make some fields not applicable.
+    assert find_missing(spec) == []
+
+
+def test_fixed_spread_model_requires_fixed_points() -> None:
+    data = copy.deepcopy(TEST_ONLY_COMPLETE_INSTRUMENT)
+    data["spread"] = {"model": "fixed_points", "fixed_points": None, "source_category": "user_assumption"}
+    with pytest.raises(ValueError, match="spread.fixed_points"):
+        InstrumentSpec.model_validate(data)
+
+
+def test_instrument_key_must_match_symbol(config_dir: Path) -> None:
+    edit_yaml(config_dir / "instruments.yaml", lambda d: d["instruments"]["XAUUSD"].update({"symbol": "XAGUSD"}))
+    with pytest.raises(ConfigError, match="does not match"):
+        load_config(config_dir)
+
+
+# --- research periods and criteria ----------------------------------------------------
+
+
+def _set_periods(dev, val, hold):
+    def change(d):
+        d["periods"] = {
+            "development": {"start": dev[0], "end": dev[1]},
+            "validation": {"start": val[0], "end": val[1]},
+            "holdout": {"start": hold[0], "end": hold[1]},
+        }
+
+    return change
+
+
+def test_chronological_periods_are_accepted(config_dir: Path) -> None:
+    edit_yaml(
+        config_dir / "research.yaml",
+        _set_periods(("2020-01-01", "2022-12-31"), ("2023-01-01", "2023-12-31"), ("2024-01-01", "2024-12-31")),
+    )
+    periods = load_config(config_dir).research.periods
+    assert periods.holdout.is_set()
+
+
+def test_overlapping_periods_are_rejected(config_dir: Path) -> None:
+    edit_yaml(
+        config_dir / "research.yaml",
+        # validation ends on the day the holdout starts: one shared day is an overlap
+        _set_periods(("2020-01-01", "2022-12-31"), ("2023-01-01", "2024-01-01"), ("2024-01-01", "2024-12-31")),
+    )
+    with pytest.raises(ConfigError, match="must end before holdout"):
+        load_config(config_dir)
+
+
+def test_period_with_start_after_end_is_rejected(config_dir: Path) -> None:
+    edit_yaml(
+        config_dir / "research.yaml",
+        lambda d: d["periods"].update({"holdout": {"start": "2024-12-31", "end": "2024-01-01"}}),
+    )
+    with pytest.raises(ConfigError, match="after its end"):
+        load_config(config_dir)
+
+
+def test_half_defined_period_is_rejected(config_dir: Path) -> None:
+    edit_yaml(config_dir / "research.yaml", lambda d: d["periods"].update({"holdout": {"start": "2024-01-01", "end": None}}))
+    with pytest.raises(ConfigError, match="both start and end"):
+        load_config(config_dir)
+
+
+def test_fixed_criteria_must_be_complete(config_dir: Path) -> None:
+    edit_yaml(config_dir / "research.yaml", lambda d: d["acceptance_criteria"].update({"status": "fixed"}))
+    with pytest.raises(ConfigError, match="marked 'fixed' but missing"):
+        load_config(config_dir)
+
+
+def test_spread_stress_must_include_2x(config_dir: Path) -> None:
+    edit_yaml(config_dir / "research.yaml", lambda d: d["cost_stress"].update({"spread_multipliers": [1.0, 1.5]}))
+    with pytest.raises(ConfigError, match="must include 2.0"):
+        load_config(config_dir)
+
+
+# --- sessions -------------------------------------------------------------------------
+
+
+def test_invalid_timezone_is_rejected(config_dir: Path) -> None:
+    edit_yaml(config_dir / "sessions.yaml", lambda d: d.update({"broker_server_timezone": "GMT+2"}))
+    with pytest.raises(ConfigError, match="IANA"):
+        load_config(config_dir)
+
+
+def test_valid_session_is_accepted(config_dir: Path) -> None:
+    edit_yaml(
+        config_dir / "sessions.yaml",
+        lambda d: d.update({"sessions": {"test": {"start": "22:00", "end": "06:00", "timezone": "Etc/UTC"}}}),
+    )
+    assert load_config(config_dir).sessions.sessions["test"].start == "22:00"
+
+
+def test_unquoted_yaml_time_is_rejected(config_dir: Path) -> None:
+    # Unquoted 13:30 is read by YAML 1.1 as the base-60 number 810. It must not slip through.
+    path = config_dir / "sessions.yaml"
+    path.write_text(
+        "broker_server_timezone: null\nbroker_timezone_source: null\n"
+        "sessions:\n  test:\n    start: 13:30\n    end: \"16:00\"\n    timezone: Etc/UTC\n"
+        "session_restrictions: []\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="start"):
+        load_config(config_dir)
+
+
+# --- configuration hash ---------------------------------------------------------------
+
+
+def test_config_hash_is_stable_and_detects_changes(config_dir: Path) -> None:
+    first = config_hash(load_config(config_dir))
+    assert first == config_hash(load_config(config_dir))
+    edit_yaml(config_dir / "research.yaml", lambda d: d["account"].update({"risk_per_trade_percent": 1.0}))
+    assert config_hash(load_config(config_dir)) != first

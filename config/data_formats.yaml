@@ -1,0 +1,40 @@
+# MarketLab import formats: how to read a historical bar file (CLAUDE.md §10).
+#
+# Each format says which delimiter, decimal mark, timestamp layout and column names a
+# file uses. Column names are compared AFTER normalising the file's header:
+# surrounding spaces and angle brackets are removed and letters are upper-cased,
+# so "<TICKVOL>" in the file matches "TICKVOL" here.
+#
+# Optional columns (tick_volume, volume, spread) may be null if a file doesn't have them.
+#
+# `verified: false` means this layout has NOT yet been checked against a real export
+# from the owner's own MT5 terminal. Set it to true only after that check, and record
+# the check in docs/DECISIONS.md.
+
+formats:
+  mt5_bars:
+    description: >-
+      MetaTrader 5 bar export (View > Symbols > Bars > Export Bars), as generally
+      documented: tab-separated, header <DATE> <TIME> <OPEN> <HIGH> <LOW> <CLOSE>
+      <TICKVOL> <VOL> <SPREAD>, dates like 2024.01.02, times like 00:00:00.
+      EXPECTED layout only; not yet verified against the owner's terminal.
+    verified: false
+    delimiter: "\t"
+    decimal: "."
+    date_column: DATE
+    time_column: TIME
+    datetime_format: "%Y.%m.%d %H:%M:%S"
+    columns:
+      open: OPEN
+      high: HIGH
+      low: LOW
+      close: CLOSE
+      tick_volume: TICKVOL
+      volume: VOL
+      spread: SPREAD
+
+validation:
+  # A bar is flagged as an outlier when its close-to-close return, or its high-low
+  # range, is more than this many robust standard deviations from typical.
+  # Outliers are only FLAGGED for investigation, never removed or changed.
+  outlier_threshold: 10.0

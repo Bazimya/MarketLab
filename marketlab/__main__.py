@@ -1,0 +1,230 @@
+"""Command line entry point:  python -m marketlab <command>
+
+Commands
+--------
+status                 Check the configuration and show what is still missing.
+init-db                Create the experiment database (db/marketlab.sqlite) if needed.
+data import FILE       Copy an MT5 export into data/raw/ (read-only, hashed). Never overwrites.
+data validate FILE     Check a file for data problems, in its own server time (no timezone needed).
+data process FILE      Convert an imported raw file to a validated UTC dataset with a manifest.
+                       Needs broker_server_timezone in config/sessions.yaml.
+validate DATASET       Run M5 validation of an approved strategy (default MLH-1) on a processed
+                       dataset and print the verdict. Never touches the final holdout.
+validate DATASET --final-holdout --confirm "<sentence>" --reason "<why>"
+                       The one-time final evaluation on the holdout. Recorded permanently.
+
+Exit codes: 0 = OK (whatever the verdict), 1 = data error or refused, 2 = configuration error
+(including "not ready for validation").
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Optional
+
+from marketlab import __version__
+from marketlab.backtest.runner import DatasetQualityError
+from marketlab.config import DEFAULT_CONFIG_DIR, PROJECT_ROOT, ConfigError, MarketLabConfig, config_hash, load_config
+from marketlab.data.formats import TIMEFRAME_MINUTES, load_data_formats
+from marketlab.data.pipeline import DatasetConflictError, TimezoneUnresolvedError, process_raw_file, validate_raw_file
+from marketlab.data.raw_store import DEFAULT_DATA_ROOT, RawDataError, import_raw_file
+from marketlab.data.reader import DataFormatError
+from marketlab.logging_setup import DEFAULT_LOG_DIR, setup_logging
+from marketlab.research.registry import DEFAULT_DB_PATH, ExperimentRegistry, git_state
+from marketlab.research.datasets import ResearchDatasetError, load_research_dataset
+from marketlab.research.holdout import HoldoutAccessError, HoldoutNotConfiguredError
+from marketlab.research.validation import (
+    ValidationContext,
+    ValidationNotReadyError,
+    readiness_problems,
+    run_final_holdout_evaluation,
+    run_validation,
+)
+from marketlab.strategies import APPROVED_STRATEGIES
+
+DEFAULT_REPORT_DIR = PROJECT_ROOT / "reports"
+
+
+def _print_status(config: MarketLabConfig, db_path: Path) -> None:
+    print(f"MarketLab {__version__}")
+    print(f"Configuration hash: {config_hash(config)[:16]}")
+    commit, dirty = git_state()
+    print(f"Git commit:         {commit[:12] if commit else 'unavailable'}" + (" (uncommitted changes)" if dirty else ""))
+    print(f"Experiment DB:      {db_path} ({'exists' if db_path.exists() else 'not created yet - run init-db'})")
+    print()
+
+    for symbol, spec in config.instruments.instruments.items():
+        print(f"Instrument {symbol}: verification_status = {spec.verification_status}")
+    holdout = config.research.periods.holdout
+    print(f"Final holdout:      {f'{holdout.start} .. {holdout.end}' if holdout.is_set() else 'NOT DEFINED (research data loading is blocked)'}")
+    print(f"Acceptance criteria: {config.research.acceptance_criteria.status}")
+    print(f"Broker timezone:    {config.sessions.broker_server_timezone or 'UNRESOLVED (data processing is blocked)'}")
+    for module in APPROVED_STRATEGIES.values():
+        print(f"Strategy:           {module.NAME} v{module.VERSION} ({module.TIMEFRAME}), {module.APPROVAL}")
+    print()
+
+    problems = readiness_problems(config)
+    print("M5 validation readiness: " + ("READY" if not problems else "BLOCKED"))
+    for problem in problems:
+        print(f"    - {problem}")
+    print()
+
+    for file_name, missing in config.missing_report().items():
+        if missing:
+            print(f"{file_name}: {len(missing)} value(s) MISSING")
+            for path in missing:
+                print(f"    - {path}")
+        else:
+            print(f"{file_name}: complete")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="marketlab", description="MarketLab research system")
+    parser.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG_DIR)
+    parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
+    parser.add_argument("--log-dir", type=Path, default=DEFAULT_LOG_DIR)
+    parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("status", help="check configuration and show missing values")
+    commands.add_parser("init-db", help="create the experiment database")
+
+    data = commands.add_parser("data", help="import, validate and process historical data")
+    data_commands = data.add_subparsers(dest="data_command", required=True)
+    timeframes = list(TIMEFRAME_MINUTES)
+
+    imp = data_commands.add_parser("import", help="copy an export into data/raw/")
+    imp.add_argument("file", type=Path)
+    imp.add_argument("--instrument", default="XAUUSD")
+
+    val = data_commands.add_parser("validate", help="check a file for data problems")
+    val.add_argument("file", type=Path)
+    val.add_argument("--timeframe", required=True, choices=timeframes)
+    val.add_argument("--format", default="mt5_bars", dest="format_name")
+
+    proc = data_commands.add_parser("process", help="build a validated UTC dataset from a raw file")
+    proc.add_argument("file", type=Path)
+    proc.add_argument("--instrument", default="XAUUSD")
+    proc.add_argument("--timeframe", required=True, choices=timeframes)
+    proc.add_argument("--format", default="mt5_bars", dest="format_name")
+    proc.add_argument("--resample", nargs="*", default=[], choices=timeframes, help="higher timeframes to build")
+    proc.add_argument("--boundary", choices=["server", "utc"], default="server", help="candle boundary clock")
+
+    val = commands.add_parser("validate", help="run M5 validation of an approved strategy and print the verdict")
+    val.add_argument("dataset", help="dataset id from 'data process', or its CSV in data/processed/")
+    val.add_argument("--strategy", default="MLH-1", choices=sorted(APPROVED_STRATEGIES))
+    val.add_argument("--folds", type=int, default=4, help="walk-forward windows over the development period")
+    val.add_argument("--no-parameter-sensitivity", action="store_true", help="skip the one-at-a-time parameter runs")
+    val.add_argument("--exclude-error-rows", action="store_true",
+                     help="explicitly exclude rows with error flags (the exclusion is recorded)")
+    val.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
+    val.add_argument("--final-holdout", action="store_true", help="the ONE-TIME final evaluation on the holdout")
+    val.add_argument("--confirm", default="", help="exact confirmation sentence for --final-holdout")
+    val.add_argument("--reason", default="", help="why the final holdout is being opened now")
+    return parser
+
+
+def _run_data_command(args: argparse.Namespace, config: MarketLabConfig, logger) -> int:
+    formats = load_data_formats(args.config_dir)
+    if args.data_command == "import":
+        raw = import_raw_file(args.file, args.instrument, args.data_root)
+        state = "already present (identical)" if raw.already_present else "imported, read-only"
+        logger.info("%s: %s  sha256=%s", raw.path, state, raw.sha256)
+        return 0
+
+    if args.data_command == "validate":
+        fmt = formats.get(args.format_name)
+        if not fmt.verified:
+            print(f"NOTE: format '{args.format_name}' is not yet verified against a real export from your terminal.")
+        report = validate_raw_file(args.file, args.timeframe, args.format_name, formats)
+        print(report.summary_text())
+        return 0
+
+    result = process_raw_file(
+        args.file,
+        instrument=args.instrument,
+        timeframe=args.timeframe,
+        format_name=args.format_name,
+        formats=formats,
+        sessions=config.sessions,
+        data_root=args.data_root,
+        resample_to=args.resample,
+        resample_boundary=args.boundary,
+    )
+    print(result.report.summary_text())
+    print(f"\nDataset:  {result.dataset_id}\nData:     {result.processed_path}\nManifest: {result.manifest_path}")
+    for child in result.resampled:
+        print(f"Resampled {child['target_timeframe']}: {child['path']} "
+              f"({child['candles']} candles, {child['incomplete_candles']} incomplete)")
+    return 0
+
+
+def _run_validate_command(args: argparse.Namespace, config: MarketLabConfig) -> int:
+    module = APPROVED_STRATEGIES[args.strategy]
+    if args.folds < 1:
+        raise ValueError("--folds must be at least 1")
+    if not args.final_holdout and (args.confirm or args.reason):
+        raise ValueError("--confirm and --reason are only used with --final-holdout")
+    problems = readiness_problems(config)
+    if problems:  # checked before reading any data
+        raise ValidationNotReadyError("validation can't start:\n  - " + "\n  - ".join(problems))
+    dataset = load_research_dataset(args.dataset, args.data_root, exclude_error_rows=args.exclude_error_rows)
+    if dataset.timeframe != module.TIMEFRAME:
+        raise ResearchDatasetError(f"{module.NAME} needs {module.TIMEFRAME} bars; dataset '{dataset.dataset_id}' is {dataset.timeframe}")
+    ctx = ValidationContext(
+        bars=dataset.bars, timeframe=dataset.timeframe, dataset_id=dataset.dataset_id, dataset_hash=dataset.sha256,
+        config=config, registry=ExperimentRegistry(args.db_path), report_dir=args.report_dir,
+        symbol=dataset.instrument, data_info=dataset.data_info,
+    )
+    strategy = module.strategy_under_test()
+    print(f"{module.NAME} v{module.VERSION} on {dataset.dataset_id} ({len(dataset.bars)} bars"
+          f"{', ' + str(dataset.data_info['excluded_error_rows']) + ' error rows excluded' if dataset.data_info['excluded_error_rows'] else ''})")
+    if not dataset.data_info.get("format_verified"):
+        print("NOTE: the import format is not yet verified against a real export from your terminal.")
+    if args.final_holdout:
+        print("FINAL HOLDOUT EVALUATION: this is recorded permanently and can only be done once per holdout.")
+        outcome = run_final_holdout_evaluation(strategy, ctx, args.confirm, args.reason)
+    else:
+        grid = None if args.no_parameter_sensitivity else module.SENSITIVITY_GRID
+        outcome = run_validation(strategy, ctx, folds=args.folds, param_grid=grid)
+
+    print()
+    print(f"VERDICT: {outcome.verdict}")
+    for reason in outcome.reasons:
+        print(f"  - {reason}")
+    for check in outcome.checks:
+        print(f"  [{'pass' if check['passed'] else 'FAIL'}] {check['criterion']}: required {check['required']}, actual {check['actual']}")
+    print(f"\nSummary experiment: {outcome.summary_experiment_id}")
+    print(f"Report: {outcome.text_report}\n        {outcome.html_report}")
+    print("A PASS means only that the fixed historical criteria were met. It is not a guarantee of future profit.")
+    return 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = _build_parser().parse_args(argv)
+    logger = setup_logging(args.log_dir)
+
+    try:
+        config = load_config(args.config_dir)
+        if args.command == "init-db":
+            ExperimentRegistry(args.db_path)
+            logger.info("experiment database ready at %s", args.db_path)
+        elif args.command == "status":
+            _print_status(config, args.db_path)
+        elif args.command == "data":
+            return _run_data_command(args, config, logger)
+        elif args.command == "validate":
+            return _run_validate_command(args, config)
+    except (ConfigError, ValidationNotReadyError, HoldoutNotConfiguredError) as exc:
+        logger.error("configuration error: %s", exc)
+        return 2
+    except (RawDataError, DataFormatError, TimezoneUnresolvedError, DatasetConflictError, ResearchDatasetError,
+            DatasetQualityError, HoldoutAccessError, ValueError) as exc:
+        logger.error("%s", exc)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

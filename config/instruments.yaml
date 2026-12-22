@@ -1,0 +1,60 @@
+# MarketLab instrument specifications: the single source of truth (CLAUDE.md Rule 7, §16).
+#
+# RULES FOR EDITING THIS FILE
+# - Never invent a value. Leave it as `null` until you have a real source.
+# - When you fill values, set `specification_source` (where they came from, e.g.
+#   "MT5 Symbol Specification window, <broker>, captured 2026-12-30") and update
+#   `verification_status`:
+#       missing          - no values provided yet
+#       assumed          - values are research assumptions, not from a broker
+#       user_provided    - values typed in by the owner, not yet checked
+#       broker_verified  - every value checked against the broker (all fields must be filled)
+# - Each cost block has `source_category`, saying what KIND of number it is (CLAUDE.md §11):
+#       actual_historical | broker_specification | user_assumption | stress_test
+# - The broker server timezone lives in config/sessions.yaml, not here.
+#
+# CURRENT STATE (2026-12-22): the owner's broker is unknown, so every value is missing.
+# The MT5 installation on this Mac is connected only to the "MetaQuotes-Demo" server,
+# whose XAUUSD contract is NOT assumed to match the owner's real broker.
+
+instruments:
+  XAUUSD:
+    symbol: XAUUSD
+    description: "Gold against the US Dollar"
+    broker:
+      name: null              # e.g. the broker company
+      server: null            # MT5 server name
+      account_currency: null  # currency the account (and tick_value) is denominated in
+    specification_source: null
+    verification_status: missing
+
+    contract_size: null       # units of gold per 1.00 lot
+    tick_size: null           # smallest price change
+    tick_value: null          # money value of one tick for 1.00 lot, in account_currency
+    price_precision: null     # number of decimal places in quoted prices
+    min_lot: null
+    max_lot: null
+    volume_step: null
+
+    commission:
+      type: null              # per_lot_per_side | per_lot_round_turn | none
+      amount: null
+      currency: null
+      source_category: null
+
+    spread:
+      model: null             # historical_bid_ask | fixed_points
+      fixed_points: null      # only used when model is fixed_points
+      source_category: null
+
+    slippage:
+      points: null            # assumed adverse slippage per fill, in points
+      source_category: null
+
+    swap:
+      method: null            # points | money_per_lot | percent_per_year
+      long: null              # can be negative (you pay) or positive (you receive)
+      short: null
+      triple_swap_day: null   # monday ... sunday
+      rollover_time: null     # broker server time "HH:MM", in quotes
+      source_category: null

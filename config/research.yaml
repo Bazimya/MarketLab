@@ -1,0 +1,47 @@
+# MarketLab research settings (CLAUDE.md Rules 8 and 10, §16).
+#
+# RULES FOR EDITING THIS FILE
+# - Dates are UTC calendar dates, written YYYY-MM-DD. Each period includes its start and end day.
+# - The three periods must be in time order and must not overlap:
+#       development  <  validation  <  holdout
+# - The holdout is protected in code (marketlab/research/holdout.py). Ordinary research
+#   functions refuse any date range touching it, and refuse to run at all until it is set.
+# - Acceptance criteria must be FIXED (status: fixed) before any strategy backtest.
+#   After that they may only change through a recorded owner decision
+#   (ExperimentRegistry.record_criteria_change + docs/DECISIONS.md).
+#
+# CURRENT STATE (2026-12-22): nothing has been decided yet, so every value is null.
+
+account:
+  currency: null
+  starting_balance: null
+  risk_per_trade_percent: null   # e.g. 1.0 means 1% of balance per trade
+
+periods:
+  development:
+    start: null
+    end: null
+  validation:
+    start: null
+    end: null
+  holdout:
+    start: null
+    end: null
+
+cost_stress:
+  # Spread multipliers for cost-sensitivity tests. 1.5 and 2.0 are the minimum
+  # required by CLAUDE.md §13; 1.0 is the base case.
+  spread_multipliers: [1.0, 1.5, 2.0]
+
+acceptance_criteria:
+  status: not_set            # not_set | fixed
+  fixed_on: null             # date the criteria were fixed
+  min_trades: null           # minimum number of trades for a meaningful sample
+  min_profit_factor: null    # gross profit / gross loss, after costs
+  min_expectancy_r: null     # average result per trade, in units of initial risk (R)
+  max_drawdown_percent: null # largest allowed peak-to-trough fall of the equity curve
+  # Optional extra criteria (null = not used):
+  min_ci_lower_expectancy_r: null      # lower end of the 95% bootstrap interval for expectancy (R) must be >= this
+  must_pass_at_spread_multiplier: null # e.g. 1.5: profit factor and expectancy criteria must also hold at 1.5x spread
+
+restrictions: []             # free-text research restrictions approved by the owner

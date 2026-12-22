@@ -1,0 +1,18 @@
+# Pinned and verified on Python 3.12.13, Intel macOS (x86_64), 2026-12-22.
+# Install with:  .venv/bin/pip install -r requirements.txt
+# pandas and numpy are not used until M2 (data engine); they are pinned now because M1 verified they install.
+annotated-types==0.8.0
+iniconfig==2.3.1
+numpy==2.5.5
+packaging==26.4
+pandas==3.1.2
+pluggy==1.7.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+pytest==9.2.0
+python-dateutil==4.0.0
+PyYAML==6.0.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6

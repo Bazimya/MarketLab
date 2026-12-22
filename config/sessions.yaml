@@ -1,0 +1,28 @@
+# MarketLab trading sessions and broker time (CLAUDE.md §10, §16).
+#
+# RULES FOR EDITING THIS FILE
+# - Timezones are IANA names, e.g. "Europe/London", "America/New_York", "Etc/UTC".
+#   An IANA name carries its own daylight-saving rules, so no fixed UTC offset is ever
+#   hardcoded. Many MT5 brokers run server time on a zone that follows US DST,
+#   but that must be CONFIRMED for your broker, never assumed.
+# - broker_server_timezone also accepts an IANA zone shifted by whole hours, written
+#   like "America/New_York +7h" (a clock that is always New York time plus 7 hours).
+#   Use it only if your broker confirms that is how its server clock works.
+# - Times are "HH:MM" and MUST be in quotes. Unquoted, YAML can read 13:30 as the
+#   number 810, and MarketLab will reject the file.
+# - A session whose end is earlier than its start crosses midnight.
+#
+# CURRENT STATE (2026-12-22): the broker and its server timezone are unknown (unresolved),
+# and no session restrictions have been approved.
+
+broker_server_timezone: null   # IANA name of the broker's MT5 server clock; null = unresolved
+broker_timezone_source: null   # how it was established (e.g. broker documentation link)
+
+sessions: {}
+# Example of the format only. These are NOT approved session times:
+#   london:
+#     start: "08:00"
+#     end: "16:30"
+#     timezone: "Europe/London"
+
+session_restrictions: []        # owner-approved restrictions, e.g. "no entries outside london"
