@@ -17,6 +17,7 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | M4: backtesting engine | Complete (owner moved on to M5). Tested only with fictional instruments and hand-made proposals; **no strategy result exists** |
 | M5: validation and verdict | **Machinery complete, awaiting owner acceptance check** (160 tests passing in total). Tested only on a synthetic random walk with a test-only strategy. **No research verdict exists**: no approved strategy, no real data, and the inputs below are missing. M5 is a decision point; nothing further is started |
 | M3: strategy implementation | **MLH-1 v0.1 implemented, awaiting owner acceptance check** (194 tests passing in total, including the `validate` command). Rules approved 2026-12-22. Tested on hand-built and synthetic bars only; **no backtest on real gold data exists** |
+| Dashboard (UI) | **Built, awaiting owner acceptance check** (208 tests passing in total). Read-only, password-protected, runs locally. **Not deployed yet**: the VPS details are still needed |
 | Owner inputs outstanding | Broker and XAUUSD specs (with costs); broker timezone; research periods and holdout; account and risk settings; acceptance criteria; MT5 sample exports |
 
 ---
@@ -672,3 +673,35 @@ The owner confirmed that nothing exists locally. One web search found no public 
 **Alternatives considered:** None.
 
 **Impact:** No change to results. Flag handling is otherwise identical.
+
+---
+
+### Decision: Dashboard built before deployment — PROVISIONAL
+
+**Date:** 2026-12-22
+
+**Decision:** At the owner's request (deploy on `marketlab.kigalicoffeelab.online`, own VPS, password for the owner only, "first work on the interface"), a dashboard was built in `marketlab/ui/` using Streamlit, which CLAUDE.md §7 names as the presentation layer.
+- **Read-only, presentation only.**
+  - It shows status and readiness, datasets and their quality flags, every experiment (failed ones too), validation verdicts with their criteria checks, equity curves, reports, the strategy rules and the holdout log.
+  - It calculates nothing (§9). Charts plot the balances the engine recorded.
+  - The database is opened in SQLite read-only mode, and a missing database is never created.
+  - Research is still run from the terminal.
+- **Password:**
+  - only a salted PBKDF2-SHA256 hash (600,000 iterations) is stored, in `MARKETLAB_UI_PASSWORD_HASH`: the git-ignored `.env` locally (owner-only permissions), or the server environment;
+  - set with `python -m marketlab ui-password`, minimum 12 characters;
+  - with no hash configured, the dashboard stays locked;
+  - after 5 wrong attempts, the session is locked for 60 seconds.
+- **Privacy:** Streamlit's usage statistics are turned off (`.streamlit/config.toml`), and the server listens on 127.0.0.1 only. On the VPS, a web server with HTTPS will sit in front of it.
+- **Recording improvements made for the dashboard:**
+  - each backtest now also writes `<experiment>.trades.csv`;
+  - validation summaries now store the criteria checks behind the verdict.
+- **New dependencies:** streamlit 1.69.0, plotly 7.2.0, python-dotenv 1.2.4, plus their sub-dependencies (pinned in `requirements.txt`). pandas and numpy are unchanged.
+
+**Reason:** The owner's request. A read-only view keeps all calculations in the tested engine and keeps the server's attack surface small.
+
+**Alternatives considered:**
+- Running validations from the browser: not built, since it needs uploads, storage and more security work. It can be added if wanted.
+- A login system with accounts: unnecessary for a single owner.
+- Basic auth at the web server only: planned *in addition* at deployment, not instead.
+
+**Impact:** `python -m marketlab ui` starts it locally. Deployment needs the VPS details. The planned approach: the dashboard and its results are copied to the server, and raw market data stays on the Mac.

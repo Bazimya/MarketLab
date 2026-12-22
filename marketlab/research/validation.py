@@ -354,6 +354,7 @@ def run_validation(
         summary = {
             "verdict": verdict,
             "reasons": reasons,
+            "checks": checks,
             "headline": {k: headline["metrics"].get(k) for k in
                          ("trades", "net_profit", "profit_factor", "expectancy_r", "max_drawdown_percent", "win_rate")},
             "expectancy_r_95ci": ci,
@@ -401,7 +402,7 @@ def run_final_holdout_evaluation(
             stress = runs[-1]["metrics"]
         ci = bootstrap_ci(runs[0]["r_multiples"])
         verdict, checks, reasons = check_criteria(runs[0]["metrics"], criteria, ci[0], stress, strategy.approved, runner.failed)
-        summary = {"verdict": verdict, "reasons": reasons, "holdout": f"{holdout.start}..{holdout.end}",
+        summary = {"verdict": verdict, "reasons": reasons, "checks": checks, "holdout": f"{holdout.start}..{holdout.end}",
                    "holdout_event_id": grant.event_id, "expectancy_r_95ci": ci,
                    "headline": {k: runs[0]["metrics"].get(k) for k in ("trades", "net_profit", "profit_factor", "expectancy_r", "max_drawdown_percent")},
                    "failed_runs": runner.failed}

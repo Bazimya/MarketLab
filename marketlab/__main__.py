@@ -12,6 +12,8 @@ validate DATASET       Run M5 validation of an approved strategy (default MLH-1)
                        dataset and print the verdict. Never touches the final holdout.
 validate DATASET --final-holdout --confirm "<sentence>" --reason "<why>"
                        The one-time final evaluation on the holdout. Recorded permanently.
+ui-password            Set the dashboard password (stores only a hash, in .env).
+ui                     Start the dashboard on this computer (http://127.0.0.1:8501).
 
 Exit codes: 0 = OK (whatever the verdict), 1 = data error or refused, 2 = configuration error
 (including "not ready for validation").
@@ -20,6 +22,8 @@ Exit codes: 0 = OK (whatever the verdict), 1 = data error or refused, 2 = config
 from __future__ import annotations
 
 import argparse
+import getpass
+import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
@@ -122,7 +126,35 @@ def _build_parser() -> argparse.ArgumentParser:
     val.add_argument("--final-holdout", action="store_true", help="the ONE-TIME final evaluation on the holdout")
     val.add_argument("--confirm", default="", help="exact confirmation sentence for --final-holdout")
     val.add_argument("--reason", default="", help="why the final holdout is being opened now")
+
+    pw = commands.add_parser("ui-password", help="set the dashboard password (only a hash is stored)")
+    pw.add_argument("--env-file", type=Path, default=PROJECT_ROOT / ".env")
+    pw.add_argument("--print-only", action="store_true", help="print the hash instead of writing it to .env")
+    ui = commands.add_parser("ui", help="start the dashboard")
+    ui.add_argument("--port", type=int, default=8501)
     return parser
+
+
+def _run_ui_password(args: argparse.Namespace) -> int:
+    from marketlab.ui.auth import ENV_VAR, hash_password, write_hash_to_env_file
+
+    first = getpass.getpass("New dashboard password: ")
+    if getpass.getpass("Type it again: ") != first:
+        raise ValueError("the two passwords don't match; nothing was changed")
+    password_hash = hash_password(first)
+    if args.print_only:
+        print(f"{ENV_VAR}='{password_hash}'")
+    else:
+        write_hash_to_env_file(args.env_file, password_hash)
+        print(f"Password hash saved to {args.env_file} (owner-only file, excluded from git). Restart the dashboard.")
+    return 0
+
+
+def _run_ui(args: argparse.Namespace) -> int:
+    app = PROJECT_ROOT / "marketlab" / "ui" / "app.py"
+    command = [sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port)]
+    print(f"MarketLab dashboard: http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
+    return subprocess.call(command, cwd=PROJECT_ROOT)
 
 
 def _run_data_command(args: argparse.Namespace, config: MarketLabConfig, logger) -> int:
@@ -216,6 +248,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _run_data_command(args, config, logger)
         elif args.command == "validate":
             return _run_validate_command(args, config)
+        elif args.command == "ui-password":
+            return _run_ui_password(args)
+        elif args.command == "ui":
+            return _run_ui(args)
     except (ConfigError, ValidationNotReadyError, HoldoutNotConfiguredError) as exc:
         logger.error("configuration error: %s", exc)
         return 2

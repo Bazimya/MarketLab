@@ -1,0 +1,159 @@
+"""Dashboard: password gate, read-only data access, and every page rendering on real records.
+
+The records come from running the actual pipeline on a SYNTHETIC export with TEST-ONLY settings.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from marketlab.__main__ import main
+from marketlab.research.holdout import FINAL_HOLDOUT_CONFIRMATION
+from marketlab.ui import auth
+from marketlab.ui import data_access as da
+from tests.test_research.test_validate_command import _base_args, _import_and_process, _write_mt5_export
+
+APP = str(Path(__file__).resolve().parents[2] / "marketlab" / "ui" / "app.py")
+PASSWORD = "correct horse battery"
+FIXED_SALT = b"0123456789abcdef"
+
+
+# --- password hashing ------------------------------------------------------------------------------
+
+
+def test_hash_and_verify() -> None:
+    stored = auth.hash_password(PASSWORD, iterations=1000, salt=FIXED_SALT)
+    assert stored.startswith("pbkdf2_sha256$1000$") and PASSWORD not in stored
+    assert auth.verify_password(PASSWORD, stored)
+    assert not auth.verify_password(PASSWORD + "x", stored)
+    assert auth.hash_password(PASSWORD) != auth.hash_password(PASSWORD)  # random salt each time
+
+
+@pytest.mark.parametrize("bad", ["", "plaintext", "md5$1$a$b", "pbkdf2_sha256$x$y$z", "pbkdf2_sha256$1000$!!$!!"])
+def test_malformed_hash_never_matches(bad: str) -> None:
+    assert auth.verify_password(PASSWORD, bad) is False
+
+
+def test_short_password_refused() -> None:
+    with pytest.raises(auth.PasswordError):
+        auth.hash_password("short")
+
+
+def test_env_file_keeps_other_lines_and_is_owner_only(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("OTHER=1\nMARKETLAB_UI_PASSWORD_HASH='old'\n")
+    auth.write_hash_to_env_file(env, "new$hash")
+    assert env.read_text().splitlines() == ["OTHER=1", "MARKETLAB_UI_PASSWORD_HASH='new$hash'"]
+    assert stat.S_IMODE(os.stat(env).st_mode) == 0o600
+
+
+# --- read-only data access ---------------------------------------------------------------------------
+
+
+def test_empty_project_shows_nothing_and_creates_nothing(tmp_path: Path) -> None:
+    paths = da.Paths(config_dir=tmp_path / "config", db_path=tmp_path / "db.sqlite",
+                     data_root=tmp_path / "data", report_dir=tmp_path / "reports")
+    assert da.list_experiments(paths) == [] and da.list_datasets(paths).empty
+    assert da.holdout_events(paths).empty and da.find_reports(paths, "x") == {"html": None, "text": None, "trades": None}
+    assert not (tmp_path / "db.sqlite").exists()   # reading never creates the database
+
+
+# --- the app -----------------------------------------------------------------------------------------------
+
+
+def _app(monkeypatch, tmp_path: Path, password_hash: str | None, config_dir: Path | None = None) -> AppTest:
+    monkeypatch.setenv("MARKETLAB_ENV_FILE", str(tmp_path / "no-such.env"))
+    if password_hash:
+        monkeypatch.setenv(auth.ENV_VAR, password_hash)
+    else:
+        monkeypatch.delenv(auth.ENV_VAR, raising=False)
+    monkeypatch.setenv("MARKETLAB_DB_PATH", str(tmp_path / "db.sqlite"))
+    monkeypatch.setenv("MARKETLAB_DATA_ROOT", str(tmp_path / "data"))
+    monkeypatch.setenv("MARKETLAB_REPORT_DIR", str(tmp_path / "reports"))
+    if config_dir:
+        monkeypatch.setenv("MARKETLAB_CONFIG_DIR", str(config_dir))
+    return AppTest.from_file(APP, default_timeout=60)
+
+
+def _sign_in(at: AppTest, password: str) -> AppTest:
+    at.text_input[0].input(password)
+    at.button[0].click()
+    return at.run()
+
+
+def test_locked_when_no_password_is_set(monkeypatch, tmp_path: Path) -> None:
+    at = _app(monkeypatch, tmp_path, None).run()
+    assert not at.exception
+    assert "No dashboard password is set" in at.error[0].value
+    assert len(at.sidebar.radio) == 0 and len(at.text_input) == 0
+
+
+def test_wrong_password_then_lockout_then_right_password(monkeypatch, tmp_path: Path) -> None:
+    at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000)).run()
+    _sign_in(at, "not the password")
+    assert at.error[0].value == "Wrong password." and len(at.sidebar.radio) == 0
+    for _ in range(4):
+        _sign_in(at, "still wrong!!")
+    assert "Too many wrong passwords" in at.error[0].value       # 5th wrong attempt: locked at once
+    at.run()
+    assert "Too many wrong passwords" in at.error[0].value and len(at.text_input) == 0   # no form while locked
+    at.session_state["locked_until"] = 0.0      # time passes
+    _sign_in(at.run(), PASSWORD)
+    assert not at.exception and at.sidebar.radio[0].value == "Overview"
+
+
+def test_every_page_renders_on_an_empty_project(monkeypatch, tmp_path: Path) -> None:
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000)).run(), PASSWORD)
+    for page in at.sidebar.radio[0].options:
+        at.sidebar.radio[0].set_value(page).run()
+        assert not at.exception, page
+    assert at.sidebar.radio[0].value == "Holdout log"
+    assert any("never been opened" in s.value for s in at.success)
+
+
+def test_every_page_renders_real_records(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    base = _base_args(tmp_path, ready_config_dir)
+    _write_mt5_export(tmp_path / "XAUUSD_M15.csv", "15min", "2024-01-01", "2024-12-31 23:45")
+    dataset_id = _import_and_process(tmp_path, base, "XAUUSD_M15.csv", "M15")
+    reports = ["--report-dir", str(tmp_path / "reports")]
+    assert main(base + ["validate", dataset_id, "--folds", "2", "--no-parameter-sensitivity", *reports]) == 0
+    assert main(base + ["validate", dataset_id, "--final-holdout", "--confirm", FINAL_HOLDOUT_CONFIRMATION,
+                        "--reason", "dashboard test", *reports]) == 0
+
+    at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
+    _sign_in(at, PASSWORD)
+    assert at.metric[1].value == "READY" and at.metric[2].value in {"PASS", "FAIL", "INCONCLUSIVE"}
+
+    at.sidebar.radio[0].set_value("Validations").run()
+    assert not at.exception
+    assert any(df.value.shape[0] >= 2 for df in at.dataframe)            # two summaries listed
+    assert any("Verdict:" in m.value for m in at.markdown)
+
+    at.sidebar.radio[0].set_value("Experiments").run()
+    assert not at.exception
+    experiments = da.list_experiments(da.Paths.from_environment())
+    with_trades = next(e["experiment_id"] for e in experiments if (e.get("trade_count") or 0) > 0 and "headline" not in (e.get("metrics") or {}))
+    at.selectbox[0].set_value(with_trades).run()
+    assert not at.exception
+
+    at.sidebar.radio[0].set_value("Datasets").run()
+    assert not at.exception and at.dataframe[0].value["dataset_id"].iloc[0] == dataset_id
+    at.sidebar.radio[0].set_value("Holdout log").run()
+    assert not at.exception and at.dataframe[0].value["event_type"].tolist() == ["accessed"]
+
+
+def test_dashboard_database_connection_is_read_only(tmp_path: Path) -> None:
+    import sqlite3
+
+    from marketlab.research.registry import ExperimentRegistry
+
+    ExperimentRegistry(tmp_path / "db.sqlite")  # an existing database, created by the research side
+    paths = da.Paths(config_dir=tmp_path, db_path=tmp_path / "db.sqlite", data_root=tmp_path, report_dir=tmp_path)
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        da._query(paths, "INSERT INTO holdout_events (occurred_at, event_type, holdout_start, holdout_end, reason) "
+                         "VALUES ('x', 'accessed', 'a', 'b', 'c')")

@@ -137,6 +137,25 @@ It is recorded permanently. If the strategy is changed after seeing the holdout,
 
 Datasets resampled inside MarketLab (for example M15 built from M1) aren't accepted yet. Export M15 directly from MT5.
 
+## Dashboard (web interface)
+
+A private, read-only view of everything MarketLab has recorded:
+- status and readiness;
+- datasets and data-quality flags;
+- every experiment;
+- validation verdicts with each criterion check;
+- equity curves and reports;
+- the strategy rules and the holdout log.
+
+It shows results; it doesn't run research. Research is still run with the commands above.
+
+```bash
+.venv/bin/python -m marketlab ui-password   # once: choose a password (12+ characters); only a hash is saved, in .env
+.venv/bin/python -m marketlab ui            # start it, then open http://127.0.0.1:8501
+```
+
+Without a password set, it stays locked. After 5 wrong passwords it locks for a minute. Streamlit's usage statistics are turned off.
+
 ## What you need to provide next
 
 MarketLab won't invent any of these. Until you supply them, they show as `MISSING` in `status`.

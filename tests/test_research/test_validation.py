@@ -6,6 +6,7 @@ random walk. Results from these tests say nothing about any real strategy.
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -183,6 +184,7 @@ def test_full_validation_records_everything_and_never_touches_the_holdout(tmp_pa
     assert len(experiments) == 12
     summary = ctx.registry.get_experiment(outcome.summary_experiment_id)
     assert summary["verdict"] == outcome.verdict and summary["status"] == "completed"
+    assert summary["metrics"]["checks"] == json.loads(json.dumps(outcome.checks, default=str))  # why, recorded
     assert len(summary["metrics"]["component_experiments"]) == 11
     # Parameter runs use the development period only.
     assert {r["window"] for r in outcome.runs if r["group"] == "parameter_sensitivity"} == {"2024-01-01..2024-06-30"}

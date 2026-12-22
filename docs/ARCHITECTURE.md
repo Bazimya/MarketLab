@@ -155,6 +155,22 @@ python -m marketlab validate DATASET
   -> prints verdict, checks, summary experiment id, report paths
 ```
 
+## The dashboard (`marketlab/ui/`)
+
+```text
+ui/auth.py         PBKDF2 password hash and verify; MARKETLAB_UI_PASSWORD_HASH (.env or environment)
+ui/data_access.py  read-only: config status, manifests, SQLite (mode=ro), report files -> DataFrames
+ui/app.py          Streamlit layout only: sign-in gate, then Overview / Validations / Experiments /
+                   Datasets / Strategy rules / Holdout log
+```
+
+- No calculations in `ui/`. Numbers come from the stored metrics, criteria checks and the engine's
+  `<experiment>.trades.csv`.
+- Paths can be overridden with `MARKETLAB_CONFIG_DIR`, `MARKETLAB_DB_PATH`, `MARKETLAB_DATA_ROOT`,
+  `MARKETLAB_REPORT_DIR` and `MARKETLAB_ENV_FILE` (used on the server and in tests).
+- Tests drive the real app with Streamlit's `AppTest`: the password gate, and every page on empty
+  and on real recorded data.
+
 ## Conventions
 
 - **Time:** everything internal is UTC. Config dates are UTC calendar days, with both ends included. Timezones are IANA names (DST-aware), never fixed offsets.

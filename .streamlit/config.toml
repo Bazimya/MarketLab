@@ -1,0 +1,16 @@
+# Streamlit settings for the MarketLab dashboard (read when Streamlit starts in the project folder).
+
+[browser]
+gatherUsageStats = false      # never send usage statistics anywhere
+
+[server]
+address = "127.0.0.1"         # only reachable from this computer; on the server, nginx sits in front
+port = 8501
+enableXsrfProtection = true
+runOnSave = false
+
+[client]
+toolbarMode = "minimal"       # hide developer menus
+
+[theme]
+base = "light"

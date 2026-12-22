@@ -135,6 +135,8 @@ def run_experiment(
         html_path = report_dir / f"{experiment_id}.html"
         text_path.write_text(render_text(data), encoding="utf-8")
         html_path.write_text(render_html(data, result.equity), encoding="utf-8")
+        # The trade list as calculated by the engine, for charts in the dashboard (no recalculation there).
+        result.trades.to_csv(report_dir / f"{experiment_id}.trades.csv", index=False)
     except Exception as exc:
         registry.finish_experiment(experiment_id, status="failed", notes=f"{notes}\nFAILED: {exc!r}".strip())
         raise

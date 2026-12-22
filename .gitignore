@@ -25,3 +25,4 @@ docs/strategy_sources/
 # Separate pre-existing git repositories, left untouched (docs/DECISIONS.md: repository layout)
 MarketLab_back/
 MarketLab_front/
+.streamlit/secrets.toml
