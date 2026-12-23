@@ -12,11 +12,16 @@
 #   number 810, and MarketLab will reject the file.
 # - A session whose end is earlier than its start crosses midnight.
 #
-# CURRENT STATE (2026-12-22): the broker and its server timezone are unknown (unresolved),
-# and no session restrictions have been approved.
+# CURRENT STATE (2026-12-23): JustMarkets server clock established from the owner's data (see below).
+# No session restrictions have been approved.
 
-broker_server_timezone: null   # IANA name of the broker's MT5 server clock; null = unresolved
-broker_timezone_source: null   # how it was established (e.g. broker documentation link)
+broker_server_timezone: "Europe/Athens"   # EET/EEST: UTC+2 in winter, UTC+3 in summer, EU switch dates
+broker_timezone_source: >-
+  Established 2026-12-23 from the owner's evidence. (1) MT5 Market Watch showed 20:35 when the owner's
+  Mac (Africa/Kigali, UTC+2) showed 20:35, so the clock was UTC+2 in December. (2) In the JustMarkets-Demo
+  XAUUSD.m M15 export (2022-09-20 .. 2026-12-23), the daily first bar is 01:00 server time all year, except
+  between the US and EU clock changes (e.g. 2025-03-10..03-28 and 2025-10-27..10-31), when it is 00:00.
+  That is exactly what a server on EU daylight-saving rules shows for a market that follows New York.
 
 sessions: {}
 # Example of the format only. These are NOT approved session times:

@@ -10,23 +10,26 @@
 #   After that they may only change through a recorded owner decision
 #   (ExperimentRegistry.record_criteria_change + docs/DECISIONS.md).
 #
-# CURRENT STATE (2026-12-22): nothing has been decided yet, so every value is null.
+# CURRENT STATE (2026-12-23): account size, risk and acceptance criteria approved by the owner.
+# Periods set 2026-12-23 from the owner's JustMarkets M15 export.
 
 account:
-  currency: null
-  starting_balance: null
-  risk_per_trade_percent: null   # e.g. 1.0 means 1% of balance per trade
+  currency: USD                  # JustMarkets demo account currency (2026-12-23)
+  starting_balance: 10000
+  risk_per_trade_percent: 1.0    # 1% of balance per trade
 
 periods:
-  development:
-    start: null
-    end: null
-  validation:
-    start: null
-    end: null
-  holdout:
-    start: null
-    end: null
+  # Set 2026-12-23 from dataset XAUUSD_M15_d30afee46a_de720e04 (JustMarkets XAUUSD.m M15),
+  # split 60 / 20 / 20 by number of bars at whole UTC days (owner decision), before any backtest.
+  development:            # 60,378 bars
+    start: 2022-09-19
+    end: 2025-04-09
+  validation:             # 20,137 bars
+    start: 2025-04-10
+    end: 2026-02-16
+  holdout:                # 20,165 bars - reserved for the one final evaluation
+    start: 2026-02-17
+    end: 2026-12-22
 
 cost_stress:
   # Spread multipliers for cost-sensitivity tests. 1.5 and 2.0 are the minimum
@@ -34,12 +37,12 @@ cost_stress:
   spread_multipliers: [1.0, 1.5, 2.0]
 
 acceptance_criteria:
-  status: not_set            # not_set | fixed
-  fixed_on: null             # date the criteria were fixed
-  min_trades: null           # minimum number of trades for a meaningful sample
-  min_profit_factor: null    # gross profit / gross loss, after costs
-  min_expectancy_r: null     # average result per trade, in units of initial risk (R)
-  max_drawdown_percent: null # largest allowed peak-to-trough fall of the equity curve
+  status: fixed              # not_set | fixed
+  fixed_on: 2026-12-23             # date the criteria were fixed
+  min_trades: 100           # minimum number of trades for a meaningful sample
+  min_profit_factor: 1.2    # gross profit / gross loss, after costs
+  min_expectancy_r: 0.01     # average result per trade, in units of initial risk (R)
+  max_drawdown_percent: 25.0 # largest allowed peak-to-trough fall of the equity curve
   # Optional extra criteria (null = not used):
   min_ci_lower_expectancy_r: null      # lower end of the 95% bootstrap interval for expectancy (R) must be >= this
   must_pass_at_spread_multiplier: null # e.g. 1.5: profit factor and expectancy criteria must also hold at 1.5x spread

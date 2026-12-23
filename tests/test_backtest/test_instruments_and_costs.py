@@ -24,10 +24,14 @@ def test_lots_always_round_down() -> None:
     assert instrument.round_lots_down(0.009) == 0.0
 
 
-def test_real_project_config_cannot_be_used_yet() -> None:
+def test_real_project_config_matches_the_justmarkets_specification() -> None:
+    """Values from the owner's Specification-window screenshots, 2026-12-23 (docs/DECISIONS.md)."""
     xau = load_config().instruments.instruments["XAUUSD"]
-    with pytest.raises(MissingSpecificationError, match="tick_size.*tick_value"):
-        InstrumentModel.from_spec(xau)
+    model = InstrumentModel.from_spec(xau)
+    assert (xau.broker.name, xau.broker.account_currency, xau.verification_status) == ("JustMarkets", "USD", "user_provided")
+    assert (xau.contract_size, xau.tick_size, xau.tick_value, xau.min_lot, xau.max_lot, xau.volume_step) == (
+        100, 0.01, 1.0, 0.01, 100, 0.01)
+    assert model is not None and xau.swap.is_swap_free()
 
 
 def test_missing_costs_are_never_zero() -> None:
@@ -101,4 +105,20 @@ def test_no_swap_intraday() -> None:
 def test_percent_swap_is_refused_not_guessed() -> None:
     s = spec(swap={**SPEC_DATA["swap"], "method": "percent_per_year"})
     with pytest.raises(MissingSpecificationError, match="day-count"):
+        CostModel(s, InstrumentModel.from_spec(s), CLOCK)
+
+
+SWAP_FREE = {"method": "points", "long": 0, "short": 0, "triple_swap_day": None, "rollover_time": None,
+             "source_category": "broker_specification"}
+
+
+def test_swap_free_account_needs_no_rollover_details_and_charges_nothing() -> None:
+    _, costs = models(swap=SWAP_FREE)
+    assert costs.rollover_days(ts("2024-01-16 23:00"), ts("2024-01-18 01:00")) == 0
+    assert costs.swap_money("long", 1.0, ts("2024-01-16 23:00"), ts("2024-01-18 01:00")) == (0.0, 0)
+
+
+def test_nonzero_swap_still_needs_rollover_details() -> None:
+    s = spec(swap={**SWAP_FREE, "long": -1.0})
+    with pytest.raises(MissingSpecificationError, match="swap.triple_swap_day.*swap.rollover_time"):
         CostModel(s, InstrumentModel.from_spec(s), CLOCK)

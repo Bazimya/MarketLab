@@ -747,3 +747,122 @@ The owner confirmed that nothing exists locally. One web search found no public 
 **Alternatives considered:** A separate JavaScript frontend. Rejected: it adds a second language and a build toolchain the owner would have to maintain, for no research benefit. Editing the settings files from forms was also left out for now, because rewriting the YAML would lose its explanatory comments and criteria changes must stay deliberate.
 
 **Impact:** The dashboard is no longer read-only on the owner's computer. Added tests in `tests/test_ui/test_actions.py`; mutation checks on the online switch-off and on filename cleaning were caught.
+
+### Decision: Account assumptions, research periods method and acceptance criteria fixed
+
+**Date:** 2026-12-23
+
+**Decision:** The owner approved:
+- **Account:** a starting balance of 10,000 in the account currency, risking 1% per trade. The currency itself is set once the broker account details arrive.
+- **Periods:** the owner's XAUUSD M15 export is split chronologically: the oldest 60% is development, the next 20% is validation, and the newest 20% is the final holdout. Exact dates are written once the data file is inspected, before any backtest.
+- **Acceptance criteria (status fixed):** min_trades 100, min_profit_factor 1.2, min_expectancy_r 0.01 (the owner said "positive average profit per trade after costs"; the checks use at least, so the smallest clearly positive value is recorded), max_drawdown_percent 25.0. The optional criteria are left unused.
+
+**Reason:** Rule 10 requires the criteria to be fixed before testing. The owner accepted the proposed starting values.
+
+**Alternatives considered:** A larger minimum sample, and the optional bootstrap-interval and 1.5x-spread criteria. Not chosen for now; adding them later requires a recorded criteria change.
+
+**Impact:** Validation remains blocked only by the broker specifications, the account currency, the broker timezone and the period dates. No backtest has been run.
+
+### Decision: Broker specification for XAUUSD — JustMarkets, swap-free account
+
+**Date:** 2026-12-23
+
+**Decision:** `config/instruments.yaml` is filled in for JustMarkets (server JustMarkets-Demo, symbol XAUUSD.m, account currency USD), with status `user_provided`. Sources:
+- Contract size 100, digits 2, lots 0.01–100 in steps of 0.01: the owner's Specification-window screenshots.
+- Tick value 1.00 USD: derived from the window's "Forex" calculation mode (0.01 × 100). It isn't shown in the window.
+- Commission none: assumed (third-party reviews describe Standard accounts as commission-free). The account type is still to be confirmed.
+- Spread fixed at 26 points: measured from a 39-minute live tick export on 2026-12-23 at 18:00–18:39 UTC, where every tick was 26 points. This is an assumption, stress-tested at 1.5× and 2×.
+- Slippage 5 points: a research assumption.
+- Swap 0/0: the owner confirmed a swap-free (Islamic) account, and the window shows no swap rows.
+
+An earlier screenshot from the MetaQuotes-Demo server was not used.
+
+The code now treats a swap with both rates at zero as swap-free. Rollover day and time are then not required, and no swap is charged. A non-zero swap still requires them (tested).
+
+**Reason:** These are the owner's chosen broker and account. Every value is labelled with where it came from.
+
+**Alternatives considered:** HFM. The owner chose JustMarkets. The MetaQuotes-Demo values were rejected because they are not the owner's broker.
+
+**Impact:** Contract maths and costs can be calculated. Still open: the broker server timezone (one reading shows UTC+2 in December; the daylight-saving behaviour will be checked from the M15 export), the research period dates, and confirmation of the account type and commission.
+
+### Decision: Broker server timezone and research periods
+
+**Date:** 2026-12-23
+
+**Decision:**
+- **Broker server timezone:** `broker_server_timezone: "Europe/Athens"`, which is UTC+2 in winter and UTC+3 in summer, on EU switch dates. The evidence is in `config/sessions.yaml`. A live clock reading gave UTC+2 in December. In the export, the daily first bar is at 01:00 server time all year, except between the US and EU clock changes, when it is at 00:00 (checked in March and October/November 2024–2025).
+- **Data:** the owner's JustMarkets-Demo XAUUSD.m M15 export (2022-09-20 to 2026-12-23 server time, 100,756 bars) was imported read-only as dataset `XAUUSD_M15_d30afee46a_de720e04`. It has 0 error rows. The warnings (daily-break gaps and flagged outliers) are kept and only flagged.
+- **Periods:** a 60/20/20 split by bars at whole UTC days, excluding the unfinished 2026-12-23:
+  - development 2022-09-19 to 2025-04-09;
+  - validation 2025-04-10 to 2026-02-16;
+  - holdout 2026-02-17 to 2026-12-22.
+
+  The periods were set before any backtest.
+
+**Reason:** These are the owner's approved method and broker.
+
+**Alternatives considered:** A fixed UTC+2 clock, or one following US daylight-saving rules. Both are rejected by the March/October pattern in the data.
+
+**Impact:** All validation readiness checks pass. Note that the sample is about 4.25 years.
+
+### Result: first MLH-1 v0.1 validation — FAIL
+
+**Date:** 2026-12-23
+
+**Result:** Validation summary `09490010b756410891427baddfb93fa2` on dataset `XAUUSD_M15_d30afee46a_de720e04` (JustMarkets) gave the verdict **FAIL**.
+- **Validation period:** 177 trades, profit factor 0.89, expectancy −0.057R, net −960.43 USD on 10,000, max drawdown 18.7%. The 95% bootstrap interval for expectancy is −0.22R to +0.10R.
+- **Without costs:** it still loses (profit factor 0.93), so the strategy shows no edge even before costs.
+- **Walk-forward:** 1 of 4 development windows was positive.
+- **Parameter sensitivity:** every variation was negative.
+- **Holdout:** not accessed.
+
+**Finding:** the `min_range_atr` filter (0.5) never removed a day. On this data the 08:00–09:00 range is at least 0.88× the M15 ATR(14) (median 2.1×), so the 0.25/0.5/0.75 variations were identical. The filter is ineffective as specified; changing it would be a new version (MLH-1 v0.2) needing owner approval.
+
+**Impact:** M5 decision point reached. Results were published to the online dashboard. Nothing further is done without the owner's decision.
+
+### Decision: MLH-2 v0.1 rules approved and implemented
+
+**Date:** 2026-12-23
+
+**Decision:** The owner approved `docs/STRATEGY_RULES_MLH2.md` as written ("approved, build and test MLH-2"). It is now frozen; a test pins its sha256 `5bd2a3f6…31de6`. The strategy is implemented in `marketlab/strategies/mlh2.py`, with daily bars in `marketlab/analysis/daily.py` (trading day ends 17:00 America/New_York; completed days only). It is registered in `APPROVED_STRATEGIES`, and the dashboard's Run page now has a strategy selector.
+
+Implementation details the rules left open:
+- `signal_time` is the open time of the 07:45 London bar (the engine's convention). The information cut-off is that bar's close (08:00).
+- The warm-up is (minimum completed days + 2) × 96 bars × 1.5.
+
+**Reason:** This is hypothesis 2 on this dataset. It was written from the general time-series-momentum idea, not from MLH-1's trades.
+
+**Tests:** 15 strategy tests (day boundary in winter and summer, hand-calculated true range and stop, 21-day minimum, missing signal bar, no look-ahead from future bars or from the unfinished day, engine integration, frozen rules) and a validate end-to-end test. Mutation checks were caught for using the unfinished day, a wrong stop distance and a relaxed day minimum.
+
+### Result: first MLH-2 v0.1 validation — PASS (weak)
+
+**Date:** 2026-12-23
+
+**Result:** Validation summary `d37f84b1f7d54b4fa846e7034f32481d` on dataset `XAUUSD_M15_d30afee46a_de720e04` gave the verdict **PASS**: every fixed criterion was met in the validation period.
+- **Validation period:** 193 trades, profit factor 1.25 (1.21 at 2× spread), expectancy +0.043R, net +587 USD on 10,000, max drawdown 3.7%.
+- **Holdout:** not accessed.
+
+**Weaknesses recorded with the verdict:**
+- The 95% bootstrap interval for expectancy is −0.020R to +0.105R. It includes zero.
+- The development period (2022-09 to 2025-04, 638 trades) lost: profit factor 0.94, −599 USD.
+- Walk-forward: only 2 of 4 windows were positive.
+- Parameter sensitivity on development: 7 of 8 variations were negative.
+- In both periods, all of the profit came from long trades during gold's rise (validation: longs +805, shorts −218). This is consistent with a market-phase effect rather than a robust edge.
+- This is hypothesis 2 tested on the same data.
+
+**Impact:** M5 decision point. The final holdout may be opened once, by the owner's decision, through the CLI with the confirmation sentence. Nothing further is done without the owner's decision.
+
+### Result: MLH-2 v0.1 final holdout evaluation — INCONCLUSIVE (holdout now used)
+
+**Date:** 2026-12-23
+
+**Result:** The owner requested the one-time final evaluation ("open the final holdout for MLH-2"). It ran through the CLI with the confirmation sentence: holdout event 1, summary `3813b5b72382479fa4958d26a10bbaaf`, holdout 2026-02-17 to 2026-12-22. The verdict is **INCONCLUSIVE**: 91 trades against the fixed minimum of 100.
+- **Other criteria:** profit factor 1.43, expectancy +0.067R, net +531 USD, max drawdown 1.7%.
+- **Uncertainty:** the 95% bootstrap interval for expectancy is −0.028R to +0.164R. It includes zero.
+- **Direction:** shorts made +575 USD and longs lost −44 USD. That is the opposite of the validation period, where all the profit came from longs.
+
+**Why so few trades:** 129 proposals were rejected. The rejection reasons are not stored in the experiment record. The likely cause was checked using only pre-holdout data, not by re-reading the holdout: the minimum-lot sizing limit in `marketlab/risk/sizing.py`. MLH-2's stop is 1 × daily ATR. When daily ATR exceeds 100 USD, even 0.01 lot (1 USD per 1.00 move) risks more than 1% of 10,000, so the trade is refused rather than over-risked. Daily ATR rose from about 92 in January 2026 to about 276 in February 2026, and 28 validation-period days were already refused for this reason. The trades taken are therefore a volatility-filtered subset.
+
+**Consequences:**
+- The holdout has been used. Any change made after this result (to the account size, the risk or the stop) would be shaped by it and must not be judged on this holdout again (Rule 8). A future final evaluation needs new, independent data: for example, forward data from 2026-12-23 onward.
+- Follow-up: store rejection reasons in experiment records, so this kind of question can be answered without re-reading data.

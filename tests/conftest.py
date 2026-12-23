@@ -19,6 +19,17 @@ def config_dir(tmp_path: Path) -> Path:
     return target
 
 
+@pytest.fixture
+def unready_config_dir(config_dir: Path) -> Path:
+    """A copy of the real config with the research periods and broker clock removed: not ready to validate."""
+    edit_yaml(config_dir / "sessions.yaml",
+              lambda d: d.update({"broker_server_timezone": None, "broker_timezone_source": None}))
+    edit_yaml(config_dir / "research.yaml",
+              lambda d: d["periods"].update({k: {"start": None, "end": None}
+                                             for k in ("development", "validation", "holdout")}))
+    return config_dir
+
+
 def edit_yaml(path: Path, change) -> None:
     """Load a YAML file, let `change(data)` modify it, and write it back."""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))

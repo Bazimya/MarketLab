@@ -19,19 +19,32 @@ def test_project_config_loads(config_dir: Path) -> None:
     assert "XAUUSD" in config.instruments.instruments
 
 
-def test_project_config_reports_unknown_broker_values_as_missing(config_dir: Path) -> None:
-    config = load_config(config_dir)
-    missing = config.missing_report()["instruments.yaml"]
-    # Nothing about the broker is known yet, so these must be reported, never defaulted.
+def test_unknown_broker_values_are_reported_as_missing(config_dir: Path) -> None:
+    def blank(d):
+        x = d["instruments"]["XAUUSD"]
+        x["contract_size"] = x["tick_value"] = None
+        x["swap"]["long"] = None
+        x["commission"]["type"] = None
+        x["spread"]["model"] = None
+    edit_yaml(config_dir / "instruments.yaml", blank)
+    missing = load_config(config_dir).missing_report()["instruments.yaml"]
+    # Unknown values must be reported, never defaulted.
     for path in ("contract_size", "tick_value", "swap.long", "commission.type", "spread.model"):
         assert f"instruments.XAUUSD.{path}" in missing
-    assert config.instruments.instruments["XAUUSD"].verification_status == "missing"
 
 
-def test_project_config_has_no_holdout_and_criteria_not_set(config_dir: Path) -> None:
+def test_project_config_matches_the_recorded_decisions(config_dir: Path) -> None:
+    """Owner decisions 2026-12-23 (docs/DECISIONS.md): criteria fixed, periods set from the data."""
     config = load_config(config_dir)
-    assert not config.research.periods.holdout.is_set()
-    assert config.research.acceptance_criteria.status == "not_set"
+    periods = config.research.periods
+    assert [(str(p.start), str(p.end)) for p in (periods.development, periods.validation, periods.holdout)] == [
+        ("2022-09-19", "2025-04-09"), ("2025-04-10", "2026-02-16"), ("2026-02-17", "2026-12-22")]
+    assert config.sessions.broker_server_timezone == "Europe/Athens"
+    criteria = config.research.acceptance_criteria
+    assert criteria.status == "fixed" and str(criteria.fixed_on) == "2026-12-23"
+    assert (criteria.min_trades, criteria.min_profit_factor, criteria.min_expectancy_r,
+            criteria.max_drawdown_percent) == (100, 1.2, 0.01, 25.0)
+    assert (config.research.account.starting_balance, config.research.account.risk_per_trade_percent) == (10000, 1.0)
 
 
 # --- file-level errors --------------------------------------------------------------
@@ -70,7 +83,7 @@ def test_min_lot_larger_than_max_lot_is_rejected(config_dir: Path) -> None:
 def test_broker_verified_with_missing_values_is_rejected(config_dir: Path) -> None:
     edit_yaml(
         config_dir / "instruments.yaml",
-        lambda d: d["instruments"]["XAUUSD"].update({"verification_status": "broker_verified"}),
+        lambda d: d["instruments"]["XAUUSD"].update({"verification_status": "broker_verified", "tick_value": None}),
     )
     with pytest.raises(ConfigError, match="broker_verified"):
         load_config(config_dir)
@@ -144,7 +157,8 @@ def test_half_defined_period_is_rejected(config_dir: Path) -> None:
 
 
 def test_fixed_criteria_must_be_complete(config_dir: Path) -> None:
-    edit_yaml(config_dir / "research.yaml", lambda d: d["acceptance_criteria"].update({"status": "fixed"}))
+    edit_yaml(config_dir / "research.yaml",
+              lambda d: d["acceptance_criteria"].update({"status": "fixed", "min_profit_factor": None}))
     with pytest.raises(ConfigError, match="marked 'fixed' but missing"):
         load_config(config_dir)
 
@@ -191,5 +205,5 @@ def test_unquoted_yaml_time_is_rejected(config_dir: Path) -> None:
 def test_config_hash_is_stable_and_detects_changes(config_dir: Path) -> None:
     first = config_hash(load_config(config_dir))
     assert first == config_hash(load_config(config_dir))
-    edit_yaml(config_dir / "research.yaml", lambda d: d["account"].update({"risk_per_trade_percent": 1.0}))
+    edit_yaml(config_dir / "research.yaml", lambda d: d["account"].update({"risk_per_trade_percent": 0.5}))
     assert config_hash(load_config(config_dir)) != first

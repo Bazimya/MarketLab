@@ -71,7 +71,9 @@ def test_run_button_records_a_validation_and_opens_it(monkeypatch, tmp_path: Pat
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
     at.sidebar.radio[0].set_value("Run a test").run()
-    assert not at.exception and at.selectbox[0].value == dataset_id
+    assert not at.exception and at.selectbox[0].value["name"] == "MLH-2"      # newest strategy by default
+    at.selectbox[0].set_value(at.selectbox[0].options[0]).run()                # options are labels in AppTest
+    assert at.selectbox[1].value == dataset_id
     at.checkbox[0].uncheck().run()                      # no parameter sensitivity: faster test
     next(b for b in at.button if b.label == "Run the test").click().run()
     assert not at.exception, at.exception
@@ -85,8 +87,9 @@ def test_run_button_records_a_validation_and_opens_it(monkeypatch, tmp_path: Pat
     assert at.sidebar.radio[0].value == "Results" and at.selectbox[0].value == summaries[0]["experiment_id"]
 
 
-def test_run_page_blocks_until_settings_are_ready(monkeypatch, tmp_path: Path) -> None:
-    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000)).run(), PASSWORD)
+def test_run_page_blocks_until_settings_are_ready(monkeypatch, tmp_path: Path, unready_config_dir: Path) -> None:
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       unready_config_dir).run(), PASSWORD)
     at.sidebar.radio[0].set_value("Run a test").run()
     assert not at.exception and any("can't run until" in w.value for w in at.warning)
     assert not any(b.label == "Run the test" for b in at.button)

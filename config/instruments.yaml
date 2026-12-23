@@ -13,48 +13,53 @@
 #       actual_historical | broker_specification | user_assumption | stress_test
 # - The broker server timezone lives in config/sessions.yaml, not here.
 #
-# CURRENT STATE (2026-12-22): the owner's broker is unknown, so every value is missing.
-# The MT5 installation on this Mac is connected only to the "MetaQuotes-Demo" server,
-# whose XAUUSD contract is NOT assumed to match the owner's real broker.
+# CURRENT STATE (2026-12-23): JustMarkets demo account (server JustMarkets-Demo), broker symbol XAUUSD.m,
+# swap-free (Islamic) account. Values below come from the MT5 Specification window screenshots the owner
+# sent on 2026-12-23, except where a comment says otherwise. Status stays user_provided until the
+# account type and commission are confirmed with JustMarkets.
 
 instruments:
   XAUUSD:
     symbol: XAUUSD
-    description: "Gold against the US Dollar"
+    description: "Gold against the US Dollar (JustMarkets symbol XAUUSD.m)"
     broker:
-      name: null              # e.g. the broker company
-      server: null            # MT5 server name
-      account_currency: null  # currency the account (and tick_value) is denominated in
-    specification_source: null
-    verification_status: missing
+      name: JustMarkets
+      server: JustMarkets-Demo        # from the MT5 data folder Bases/JustMarkets-Demo
+      account_currency: USD           # Specification window shows margin in "usd / lot"
+    specification_source: "MT5 Specification window, XAUUSD.m, JustMarkets-Demo, screenshots 2026-12-23"
+    verification_status: user_provided
 
-    contract_size: null       # units of gold per 1.00 lot
-    tick_size: null           # smallest price change
-    tick_value: null          # money value of one tick for 1.00 lot, in account_currency
-    price_precision: null     # number of decimal places in quoted prices
-    min_lot: null
-    max_lot: null
-    volume_step: null
+    contract_size: 100        # "100 XAU"
+    tick_size: 0.01           # Digits = 2
+    tick_value: 1.0           # DERIVED, not shown in the window: Calculation = Forex, profit currency USD,
+                              # so one 0.01 move x 100 oz = 1.00 USD per 1.00 lot
+    price_precision: 2
+    min_lot: 0.01
+    max_lot: 100
+    volume_step: 0.01
 
     commission:
-      type: null              # per_lot_per_side | per_lot_round_turn | none
+      type: none              # ASSUMED: Standard accounts are described as commission-free (third-party
+                              # reviews); confirm the account type with JustMarkets
       amount: null
       currency: null
-      source_category: null
+      source_category: user_assumption
 
     spread:
-      model: null             # historical_bid_ask | fixed_points
-      fixed_points: null      # only used when model is fixed_points
-      source_category: null
+      model: fixed_points
+      fixed_points: 26        # measured: 19,060 live ticks on JustMarkets-Demo, 2026-12-23 18:00-18:39 UTC,
+                              # spread was 0.26 USD (26 points) on every tick. One evening sample, applied to
+                              # all history: an assumption, stress-tested at 1.5x and 2x.
+      source_category: user_assumption
 
     slippage:
-      points: null            # assumed adverse slippage per fill, in points
-      source_category: null
+      points: 5               # research assumption (0.05 USD per fill, against the trade); not from the broker
+      source_category: user_assumption
 
     swap:
-      method: null            # points | money_per_lot | percent_per_year
-      long: null              # can be negative (you pay) or positive (you receive)
-      short: null
-      triple_swap_day: null   # monday ... sunday
-      rollover_time: null     # broker server time "HH:MM", in quotes
-      source_category: null
+      method: points
+      long: 0                 # swap-free (Islamic) account, confirmed by the owner; the Specification window
+      short: 0                # shows no swap rows. MLH-1 also closes every trade the same day.
+      triple_swap_day: null   # not applicable on a swap-free account
+      rollover_time: null     # not applicable on a swap-free account
+      source_category: broker_specification

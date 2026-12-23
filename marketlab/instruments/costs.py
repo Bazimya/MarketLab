@@ -80,8 +80,6 @@ class CostModel:
             "swap.method": sw.method,
             "swap.long": sw.long,
             "swap.short": sw.short,
-            "swap.triple_swap_day": sw.triple_swap_day,
-            "swap.rollover_time": sw.rollover_time,
             "swap.source_category": sw.source_category,
             "broker_server_timezone (config/sessions.yaml)": clock,
         }
@@ -90,6 +88,9 @@ class CostModel:
             values["commission.currency"] = c.currency
         if s.model == "fixed_points":
             values["spread.fixed_points"] = s.fixed_points
+        if not sw.is_swap_free():  # a swap-free account never reaches a rollover calculation
+            values["swap.triple_swap_day"] = sw.triple_swap_day
+            values["swap.rollover_time"] = sw.rollover_time
         require(values, "trading costs")
         if c.type != "none" and c.currency != instrument.account_currency:
             raise MissingSpecificationError(
@@ -157,7 +158,7 @@ class CostModel:
 
     def rollover_days(self, entry_utc: pd.Timestamp, exit_utc: pd.Timestamp) -> int:
         """Number of charged swap days between entry and exit (triple day counts 3)."""
-        if self.scenario.zero_cost:
+        if self.scenario.zero_cost or self.spec.swap.is_swap_free():
             return 0
         clock = self.clock
         assert clock is not None

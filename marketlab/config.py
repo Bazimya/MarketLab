@@ -139,6 +139,13 @@ class SwapSpec(StrictModel):
     rollover_time: Optional[str] = None
     source_category: Optional[SourceCategory] = None
 
+    def is_swap_free(self) -> bool:
+        """Both rates are exactly zero (e.g. an Islamic account): no rollover is ever charged."""
+        return self.long == 0 and self.short == 0
+
+    def not_applicable_fields(self) -> set[str]:
+        return {"triple_swap_day", "rollover_time"} if self.is_swap_free() else set()
+
     @field_validator("rollover_time")
     @classmethod
     def _rollover_format(cls, value: Optional[str]) -> Optional[str]:

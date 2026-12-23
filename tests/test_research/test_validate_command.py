@@ -79,8 +79,8 @@ def test_validate_end_to_end_then_final_holdout(tmp_path: Path, ready_config_dir
     assert [e["event_type"] for e in registry.list_holdout_events()] == ["accessed"]
 
 
-def test_validate_refuses_before_reading_data_when_not_ready(tmp_path: Path, config_dir: Path) -> None:
-    assert main(_base_args(tmp_path, config_dir) + ["validate", "anything"]) == 2
+def test_validate_refuses_before_reading_data_when_not_ready(tmp_path: Path, unready_config_dir: Path) -> None:
+    assert main(_base_args(tmp_path, unready_config_dir) + ["validate", "anything"]) == 2
     assert not (tmp_path / "db.sqlite").exists() or ExperimentRegistry(tmp_path / "db.sqlite").list_experiments() == []
 
 
@@ -125,3 +125,16 @@ def test_validate_refuses_unusable_datasets(tmp_path: Path, ready_config_dir: Pa
     with pytest.raises(ResearchDatasetError, match="manifest hash"):
         load_research_dataset(str(csv), root)
     assert ExperimentRegistry(tmp_path / "db.sqlite").list_experiments() == []
+
+
+def test_validate_mlh2_end_to_end(tmp_path: Path, ready_config_dir: Path, capsys) -> None:
+    base = _base_args(tmp_path, ready_config_dir)
+    _write_mt5_export(tmp_path / "XAUUSD_M15.csv", "15min", "2024-01-01", "2024-12-31 23:45")
+    dataset_id = _import_and_process(tmp_path, base, "XAUUSD_M15.csv", "M15")
+    reports = ["--report-dir", str(tmp_path / "reports")]
+    assert main(base + ["validate", dataset_id, "--strategy", "MLH-2", "--folds", "2",
+                        "--no-parameter-sensitivity", *reports]) == 0
+    out = capsys.readouterr().out
+    assert "MLH-2 v0.1" in out and "VERDICT:" in out
+    summaries = [e for e in ExperimentRegistry(tmp_path / "db.sqlite").list_experiments() if e.get("verdict")]
+    assert [(e["strategy_name"], e["strategy_version"]) for e in summaries] == [("MLH-2", "0.1")]

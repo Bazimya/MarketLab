@@ -289,7 +289,9 @@ def page_run(paths: da.Paths) -> None:
     if status.get("config_error"):
         st.error(f"A settings file has a problem: {status['config_error']}")
         return
-    strategy = status["strategies"][0]
+    options = status["strategies"]
+    strategy = st.selectbox("Strategy", options, index=len(options) - 1,
+                            format_func=lambda o: f"{o['name']} v{o['version']} ({o['timeframe']})")
     st.markdown(f"Tests **{strategy['name']} v{strategy['version']}** with trading costs included, on the "
                 "development and validation dates. The final holdout is never touched here.")
     if status["readiness_problems"]:

@@ -144,10 +144,11 @@ def test_cli_import_and_validate(tmp_path: Path, capsys) -> None:
     assert "not yet verified" in out and "invalid_ohlc: 1" in out
 
 
-def test_cli_process_without_timezone_fails_cleanly(tmp_path: Path) -> None:
+def test_cli_process_without_timezone_fails_cleanly(tmp_path: Path, unready_config_dir: Path) -> None:
     logs = str(tmp_path / "logs")
     root = str(tmp_path / "data")
     main(["--log-dir", logs, "--data-root", root, "data", "import", str(FIXTURE)])
     raw = tmp_path / "data" / "raw" / "XAUUSD" / FIXTURE.name
-    # The real config has no broker timezone yet, so processing must refuse with exit code 1.
-    assert main(["--log-dir", logs, "--data-root", root, "data", "process", str(raw), "--timeframe", "M1"]) == 1
+    # A config without a broker timezone: processing must refuse with exit code 1.
+    assert main(["--config-dir", str(unready_config_dir), "--log-dir", logs, "--data-root", root,
+                 "data", "process", str(raw), "--timeframe", "M1"]) == 1

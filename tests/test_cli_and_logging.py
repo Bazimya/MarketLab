@@ -10,12 +10,12 @@ from marketlab.logging_setup import setup_logging
 from tests.conftest import edit_yaml
 
 
-def test_status_runs_and_lists_missing_values(config_dir: Path, tmp_path: Path, capsys) -> None:
-    code = main(["--config-dir", str(config_dir), "--db-path", str(tmp_path / "x.sqlite"),
+def test_status_runs_and_lists_missing_values(unready_config_dir: Path, tmp_path: Path, capsys) -> None:
+    code = main(["--config-dir", str(unready_config_dir), "--db-path", str(tmp_path / "x.sqlite"),
                  "--log-dir", str(tmp_path / "logs"), "status"])
     out = capsys.readouterr().out
     assert code == 0
-    assert "MISSING" in out and "instruments.XAUUSD.contract_size" in out
+    assert "MISSING" in out and "broker_server_timezone" in out
     assert "NOT DEFINED" in out  # holdout
 
 

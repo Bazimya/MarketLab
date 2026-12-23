@@ -150,19 +150,23 @@ def test_optional_criteria_ci_and_stress() -> None:
 # --- readiness ------------------------------------------------------------------------------
 
 
-def test_real_project_is_not_ready_and_says_why() -> None:
-    problems = readiness_problems(load_config())
-    assert any("acceptance criteria are not fixed" in p for p in problems)
+def test_real_project_is_ready() -> None:
+    assert readiness_problems(load_config()) == []   # every input set 2026-12-23 (docs/DECISIONS.md)
+
+
+def test_unready_config_says_why(unready_config_dir: Path) -> None:
+    problems = readiness_problems(load_config(unready_config_dir))
     assert any("holdout" in p for p in problems)
+    assert any("broker server timezone" in p for p in problems)
 
 
 def test_complete_config_is_ready(ready_config_dir: Path) -> None:
     assert readiness_problems(load_config(ready_config_dir)) == []
 
 
-def test_validation_refuses_to_start_when_not_ready(tmp_path: Path, config_dir: Path) -> None:
-    ctx = _ctx(tmp_path, config_dir)
-    with pytest.raises(ValidationNotReadyError, match="acceptance criteria"):
+def test_validation_refuses_to_start_when_not_ready(tmp_path: Path, unready_config_dir: Path) -> None:
+    ctx = _ctx(tmp_path, unready_config_dir)
+    with pytest.raises(ValidationNotReadyError, match="holdout"):
         run_validation(_strategy(), ctx)
     assert ctx.registry.list_experiments() == []
 
