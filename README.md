@@ -156,6 +156,14 @@ It shows results; it doesn't run research. Research is still run with the comman
 
 Without a password set, it stays locked. After 5 wrong passwords it locks for a minute. Streamlit's usage statistics are turned off.
 
+### Online (marketlab.kigalicoffeelab.online)
+
+The dashboard also runs on your VPS, behind the server's existing Caddy web server (HTTPS).
+- **Update the code there:** `deploy/deploy_dashboard.sh root@SERVER_IP`
+- **Send new results:** `deploy/publish_results.sh root@SERVER_IP`. This sends config, the database, reports and dataset records; market data stays on your Mac.
+
+Details are in `docs/DECISIONS.md`, "Dashboard deployment on the owner's VPS".
+
 ## What you need to provide next
 
 MarketLab won't invent any of these. Until you supply them, they show as `MISSING` in `status`.

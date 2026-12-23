@@ -17,7 +17,7 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | M4: backtesting engine | Complete (owner moved on to M5). Tested only with fictional instruments and hand-made proposals; **no strategy result exists** |
 | M5: validation and verdict | **Machinery complete, awaiting owner acceptance check** (160 tests passing in total). Tested only on a synthetic random walk with a test-only strategy. **No research verdict exists**: no approved strategy, no real data, and the inputs below are missing. M5 is a decision point; nothing further is started |
 | M3: strategy implementation | **MLH-1 v0.1 implemented, awaiting owner acceptance check** (194 tests passing in total, including the `validate` command). Rules approved 2026-12-22. Tested on hand-built and synthetic bars only; **no backtest on real gold data exists** |
-| Dashboard (UI) | **Built, awaiting owner acceptance check** (208 tests passing in total). Read-only, password-protected, runs locally. **Not deployed yet**: the VPS details are still needed |
+| Dashboard (UI) | **Built, awaiting owner acceptance check** (208 tests passing in total). Read-only, password-protected. **Installed on the VPS (2026-12-22)**, not yet public: waiting for the DNS record and the dashboard password |
 | Owner inputs outstanding | Broker and XAUUSD specs (with costs); broker timezone; research periods and holdout; account and risk settings; acceptance criteria; MT5 sample exports |
 
 ---
@@ -705,3 +705,45 @@ The owner confirmed that nothing exists locally. One web search found no public 
 - Basic auth at the web server only: planned *in addition* at deployment, not instead.
 
 **Impact:** `python -m marketlab ui` starts it locally. Deployment needs the VPS details. The planned approach: the dashboard and its results are copied to the server, and raw market data stays on the Mac.
+
+---
+
+### Decision: Dashboard deployment on the owner's VPS — PROVISIONAL
+
+**Date:** 2026-12-22
+
+**Decision:** With the owner's approval, deploy to `marketlab.kigalicoffeelab.online` on the owner's existing Ubuntu 24.04 VPS.
+- **Existing setup kept:** the server's existing Caddy container (`kitchenlink-caddy`) already serves the owner's other sites. MarketLab gets one added block (`deploy/Caddyfile.marketlab`). The live Caddyfile is backed up, the new version validated, and Caddy reloaded only after the DNS record exists.
+- **Isolation:**
+  - the dashboard runs as a systemd service (`deploy/marketlab-dashboard.service`) under a dedicated `marketlab` system user with no login shell;
+  - it listens only on the Docker bridge address (172.17.0.1:8501), which Caddy reaches through `host.docker.internal`, and is never directly reachable from the internet (checked);
+  - its code and results are owned by root and only readable by the service, and the systemd sandboxing is on.
+- **What goes to the server:**
+  - code, via `deploy/deploy_dashboard.sh`: committed files only by default, never `.env`, data or logs;
+  - results, via `deploy/publish_results.sh`: config, the experiment database, reports and dataset manifests;
+  - **raw and processed market data never leave the Mac.**
+- **Access:** the app password only, chosen by the owner. No second password at the web server.
+- **The server address is never written into the repository:** the scripts take it as an argument.
+
+**Reason:** The owner's request. Reusing the existing Caddy avoids a second web server fighting for ports 80/443, and doesn't disturb the other sites.
+
+**Alternatives considered:**
+- Running the host nginx: installed but not running, and ports 80/443 belong to Caddy.
+- A separate Caddy container: it would conflict on ports 80/443.
+- Basic auth at Caddy: offered, not chosen.
+
+**Impact:**
+- Anyone changing the shared Caddyfile must keep the MarketLab block.
+- **Separate, still open:** the server allows root password logins, with about 4,800 failed bot attempts a day. The owner also logs in by password from several networks, so turning that off waits for the owner's confirmation.
+
+### Decision: Guided dashboard with action buttons
+
+**Date:** 2026-12-23
+
+**Decision:** The dashboard gained a guided "Home" page with four steps, plus three action pages. "Add data" uploads an MT5 export, which goes into `data/raw/` read-only and is never replaced, then checks and prepares it. "Run a test" runs a validation. "Settings" shows in plain words what is still missing. The buttons call the same engine code as the command line: `marketlab/ui/actions.py` calls `marketlab/research/jobs.py`, which the `validate` command now uses too. The UI contains no calculations. The final holdout is deliberately not available in the dashboard; it stays a command-line step with its confirmation sentence. On the online server the buttons are switched off (`MARKETLAB_UI_ACTIONS=off` in the systemd unit), because that server only shows published results.
+
+**Reason:** The owner asked for an easy interface instead of typing commands.
+
+**Alternatives considered:** A separate JavaScript frontend. Rejected: it adds a second language and a build toolchain the owner would have to maintain, for no research benefit. Editing the settings files from forms was also left out for now, because rewriting the YAML would lose its explanatory comments and criteria changes must stay deliberate.
+
+**Impact:** The dashboard is no longer read-only on the owner's computer. Added tests in `tests/test_ui/test_actions.py`; mutation checks on the online switch-off and on filename cleaning were caught.

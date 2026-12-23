@@ -104,7 +104,7 @@ def test_wrong_password_then_lockout_then_right_password(monkeypatch, tmp_path: 
     assert "Too many wrong passwords" in at.error[0].value and len(at.text_input) == 0   # no form while locked
     at.session_state["locked_until"] = 0.0      # time passes
     _sign_in(at.run(), PASSWORD)
-    assert not at.exception and at.sidebar.radio[0].value == "Overview"
+    assert not at.exception and at.sidebar.radio[0].value == "Home"
 
 
 def test_every_page_renders_on_an_empty_project(monkeypatch, tmp_path: Path) -> None:
@@ -127,9 +127,11 @@ def test_every_page_renders_real_records(monkeypatch, tmp_path: Path, ready_conf
 
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
+    assert at.sidebar.radio[0].value == "Home" and sum("✅" in m.value for m in at.markdown) == 4
+    at.sidebar.radio[0].set_value("Overview").run()
     assert at.metric[1].value == "READY" and at.metric[2].value in {"PASS", "FAIL", "INCONCLUSIVE"}
 
-    at.sidebar.radio[0].set_value("Validations").run()
+    at.sidebar.radio[0].set_value("Results").run()
     assert not at.exception
     assert any(df.value.shape[0] >= 2 for df in at.dataframe)            # two summaries listed
     assert any("Verdict:" in m.value for m in at.markdown)

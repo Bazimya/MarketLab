@@ -1,0 +1,13 @@
+# Block for the server's shared Caddyfile (/opt/kitchenlink/caddy/Caddyfile, Caddy runs in Docker).
+# Caddy gets the HTTPS certificate automatically once the DNS record points to the server.
+marketlab.kigalicoffeelab.online {
+    encode gzip
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Robots-Tag "noindex, nofollow"
+        -Server
+    }
+    reverse_proxy host.docker.internal:8501
+}

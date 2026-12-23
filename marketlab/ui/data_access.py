@@ -53,8 +53,11 @@ class Paths:
 
 def project_status(paths: Paths) -> dict[str, Any]:
     commit, dirty = git_state()
+    revision_file = PROJECT_ROOT / "REVISION"  # written by deploy/deploy_dashboard.sh (no git on the server)
+    if commit is None and revision_file.exists():
+        commit = revision_file.read_text(encoding="utf-8").strip()
     status: dict[str, Any] = {
-        "git_commit": commit[:12] if commit else None,
+        "git_commit": commit[:24] if commit else None,
         "git_dirty": dirty,
         "db_exists": paths.db_path.exists(),
         "strategies": [

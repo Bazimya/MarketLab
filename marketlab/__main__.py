@@ -37,15 +37,10 @@ from marketlab.data.raw_store import DEFAULT_DATA_ROOT, RawDataError, import_raw
 from marketlab.data.reader import DataFormatError
 from marketlab.logging_setup import DEFAULT_LOG_DIR, setup_logging
 from marketlab.research.registry import DEFAULT_DB_PATH, ExperimentRegistry, git_state
-from marketlab.research.datasets import ResearchDatasetError, load_research_dataset
+from marketlab.research.datasets import ResearchDatasetError
 from marketlab.research.holdout import HoldoutAccessError, HoldoutNotConfiguredError
-from marketlab.research.validation import (
-    ValidationContext,
-    ValidationNotReadyError,
-    readiness_problems,
-    run_final_holdout_evaluation,
-    run_validation,
-)
+from marketlab.research.jobs import run_dataset_validation
+from marketlab.research.validation import ValidationNotReadyError, readiness_problems
 from marketlab.strategies import APPROVED_STRATEGIES
 
 DEFAULT_REPORT_DIR = PROJECT_ROOT / "reports"
@@ -193,34 +188,19 @@ def _run_data_command(args: argparse.Namespace, config: MarketLabConfig, logger)
 
 
 def _run_validate_command(args: argparse.Namespace, config: MarketLabConfig) -> int:
-    module = APPROVED_STRATEGIES[args.strategy]
-    if args.folds < 1:
-        raise ValueError("--folds must be at least 1")
-    if not args.final_holdout and (args.confirm or args.reason):
-        raise ValueError("--confirm and --reason are only used with --final-holdout")
-    problems = readiness_problems(config)
-    if problems:  # checked before reading any data
-        raise ValidationNotReadyError("validation can't start:\n  - " + "\n  - ".join(problems))
-    dataset = load_research_dataset(args.dataset, args.data_root, exclude_error_rows=args.exclude_error_rows)
-    if dataset.timeframe != module.TIMEFRAME:
-        raise ResearchDatasetError(f"{module.NAME} needs {module.TIMEFRAME} bars; dataset '{dataset.dataset_id}' is {dataset.timeframe}")
-    ctx = ValidationContext(
-        bars=dataset.bars, timeframe=dataset.timeframe, dataset_id=dataset.dataset_id, dataset_hash=dataset.sha256,
-        config=config, registry=ExperimentRegistry(args.db_path), report_dir=args.report_dir,
-        symbol=dataset.instrument, data_info=dataset.data_info,
+    if args.final_holdout:
+        print("FINAL HOLDOUT EVALUATION: this is recorded permanently and can only be done once per holdout.")
+    job = run_dataset_validation(
+        args.dataset, config=config, data_root=args.data_root, db_path=args.db_path, report_dir=args.report_dir,
+        strategy_name=args.strategy, folds=args.folds, parameter_sensitivity=not args.no_parameter_sensitivity,
+        exclude_error_rows=args.exclude_error_rows, final_holdout=args.final_holdout,
+        confirm=args.confirm, reason=args.reason,
     )
-    strategy = module.strategy_under_test()
+    dataset, outcome, module = job.dataset, job.outcome, APPROVED_STRATEGIES[args.strategy]
     print(f"{module.NAME} v{module.VERSION} on {dataset.dataset_id} ({len(dataset.bars)} bars"
           f"{', ' + str(dataset.data_info['excluded_error_rows']) + ' error rows excluded' if dataset.data_info['excluded_error_rows'] else ''})")
     if not dataset.data_info.get("format_verified"):
         print("NOTE: the import format is not yet verified against a real export from your terminal.")
-    if args.final_holdout:
-        print("FINAL HOLDOUT EVALUATION: this is recorded permanently and can only be done once per holdout.")
-        outcome = run_final_holdout_evaluation(strategy, ctx, args.confirm, args.reason)
-    else:
-        grid = None if args.no_parameter_sensitivity else module.SENSITIVITY_GRID
-        outcome = run_validation(strategy, ctx, folds=args.folds, param_grid=grid)
-
     print()
     print(f"VERDICT: {outcome.verdict}")
     for reason in outcome.reasons:

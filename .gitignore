@@ -26,3 +26,4 @@ docs/strategy_sources/
 MarketLab_back/
 MarketLab_front/
 .streamlit/secrets.toml
+/REVISION
