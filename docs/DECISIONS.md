@@ -1279,3 +1279,13 @@ The options rejected were "show everything now" (record the holdout as looked at
 - **Shared code:** the per-trade matching of trades to tickets and opportunities moved from the My trades page into `journal.reviewed()`, so both pages use the same code.
 
 **Tests:** 4 module tests and a page test. The page test shows that nothing about results appears while sealed, that a wrong sentence is refused and recorded nowhere, and that the correct sentence records holdout event 1 and shows the table. 16 of 16 mutation checks were caught. Two found gaps: matching each holdout date on its own needed its own test case, and the module tests found a rounding bug (a zero average fill of 0.000000000005 was reported as "worse"), now fixed with a half-price-step tolerance.
+
+### Decision: MLH-2 v0.1-x1 rejected
+
+**Date:** 2026-12-24
+
+**Decision:** The owner rejected the experimental version **MLH-2 v0.1-x1**, "MLH-2 without strong-trend trades" ("reject MLH-2 v0.1-x1"). It is recorded as a `rejected` event in the server's research database, after its `validated` event, together with this reason.
+
+**Reason:** the idea looked better on the development period (net +503 against −599 USD) but did not hold up on the validation period. It was INCONCLUSIVE, with 91 trades, profit factor 1.05 and 0.012 R per trade. The original MLH-2 v0.1 passed validation with 193 trades, profit factor 1.25 and 0.043 R. The Improvement ideas track record stays at "1 tested, 0 held up".
+
+**Impact:** MLH-2 v0.1 is unchanged and remains the approved version. The experimental version stays in the history and is never scanned for live opportunities.
