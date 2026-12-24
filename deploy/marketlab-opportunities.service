@@ -1,0 +1,36 @@
+# One trade-opportunity scan (stage 6). Started every minute by marketlab-opportunities.timer.
+# Installed to /etc/systemd/system/ by deploy/deploy_dashboard.sh.
+#
+# It reads the imported history, the live bars and the research verdicts, runs the approved strategies' frozen
+# rules, and appends any new opportunity to /var/lib/marketlab/live/live.sqlite. It can do nothing else: no orders,
+# no broker connection, no network.
+
+[Unit]
+Description=MarketLab trade-opportunity scan
+
+[Service]
+Type=oneshot
+User=marketlab
+Group=marketlab
+WorkingDirectory=/opt/marketlab/app
+Environment=HOME=/var/lib/marketlab
+Environment=MARKETLAB_DATA_ROOT=/var/lib/marketlab/data
+Environment=MARKETLAB_DB_PATH=/var/lib/marketlab/db/marketlab.sqlite
+Environment=MARKETLAB_REPORT_DIR=/var/lib/marketlab/reports
+Environment=MARKETLAB_LIVE_DIR=/var/lib/marketlab/live
+ExecStart=/opt/marketlab/venv/bin/python -m marketlab --log-dir /var/lib/marketlab/logs opportunities-scan
+Nice=5
+TimeoutStartSec=50
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateNetwork=true
+ReadWritePaths=/var/lib/marketlab
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=600M

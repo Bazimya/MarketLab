@@ -50,8 +50,10 @@ chmod -R u=rwX,g=rX,o= /opt/marketlab/app
 [ -f app/.env ] && chmod 640 app/.env
 cp app/deploy/marketlab-dashboard.service app/deploy/marketlab-feed.service /etc/systemd/system/
 cp app/deploy/marketlab-backup.service app/deploy/marketlab-backup.timer /etc/systemd/system/
+cp app/deploy/marketlab-opportunities.service app/deploy/marketlab-opportunities.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now marketlab-backup.timer >/dev/null 2>&1
+systemctl enable --now marketlab-opportunities.timer >/dev/null 2>&1
 systemctl enable --now marketlab-dashboard >/dev/null 2>&1
 systemctl enable --now marketlab-feed >/dev/null 2>&1
 systemctl restart marketlab-dashboard marketlab-feed
@@ -59,4 +61,5 @@ for i in $(seq 1 30); do curl -fs http://172.17.0.1:8501/_stcore/health >/dev/nu
 curl -fs http://172.17.0.1:8501/_stcore/health >/dev/null && echo "dashboard running: revision $(cat app/REVISION)" || { journalctl -u marketlab-dashboard -n 30 --no-pager; exit 1; }
 for i in $(seq 1 15); do curl -fs http://172.17.0.1:8502/feed/v1/health >/dev/null && break; sleep 1; done
 curl -fs http://172.17.0.1:8502/feed/v1/health >/dev/null && echo "feed receiver running" || { journalctl -u marketlab-feed -n 30 --no-pager; exit 1; }
+systemctl start marketlab-opportunities.service && echo "opportunity scan: $(journalctl -u marketlab-opportunities -n 8 -o cat --no-pager | grep -E "UTC:|nothing to scan" | tail -1)" || { journalctl -u marketlab-opportunities -n 30 --no-pager; exit 1; }
 REMOTE

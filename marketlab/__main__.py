@@ -141,6 +141,9 @@ def _build_parser() -> argparse.ArgumentParser:
     feed.add_argument("--live-dir", type=Path, default=None,
                       help="live data folder (default: $MARKETLAB_LIVE_DIR or live/ in the project)")
 
+    commands.add_parser("opportunities-scan",
+                        help="look for live trade opportunities once and record any new ones (run by a server timer)")
+
     pw = commands.add_parser("ui-password", help="set the dashboard password (only a hash is stored)")
     pw.add_argument("--env-file", type=Path, default=PROJECT_ROOT / ".env")
     pw.add_argument("--print-only", action="store_true", help="print the hash instead of writing it to .env")
@@ -289,6 +292,17 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _run_validate_command(args, config)
         elif args.command == "version":
             return _run_version_command(args)
+        elif args.command == "opportunities-scan":
+            from marketlab.live import scanner
+            from marketlab.ui.data_access import Paths
+
+            result = scanner.run(Paths.from_environment())
+            if result is None:
+                print("nothing to scan: no imported M15 dataset or no live data yet")
+                return 0
+            state = "checks passed" if result.usable else "checks FAILED: " + " | ".join(result.problems)
+            print(f"{result.now:%Y-%m-%d %H:%M:%S} UTC: {len(result.opportunities)} opportunity(ies) in the last 24 h, "
+                  f"{result.new_records} new; {state}")
         elif args.command == "feed-serve":
             import os
 

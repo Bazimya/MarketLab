@@ -1162,3 +1162,39 @@ How it works:
 **Impact on research data:** the dataset `XAUUSD_M15_d30afee46a_de720e04` contains one unfinished final bar, and past backtests read it as a normal bar. Its effect is limited to anything that used the dataset's final bar, which is at most one 15-minute candle at the very end. The raw file is unchanged (Rule 1). A future import should be exported after the last candle has closed, or have its final bar treated as unconfirmed.
 
 **Alternatives considered:** dropping the last bar of every dataset (rejected: it would silently remove data), or comparing tick volume (not possible, because the processed bars do not carry it).
+
+### Decision: Stage 6 — trade opportunities from live data, recorded blind; live results withheld
+
+**Date:** 2026-12-24
+
+**Decision:** A new "Trade opportunities" page backed by `marketlab/live/opportunities.py`, with `marketlab/live/scanner.py` gathering its inputs, plus a server timer that runs the same scan every minute.
+- **Live data only, behind three checks.** The MT5 feed must be LIVE, the agreement check must pass, and no bars may be missing between the imported history and the live bars. If any check fails, the page says which one and states that nothing shown is an opportunity.
+- **The strategies' own rules, unchanged.** Each approved strategy's frozen `generate` runs with its frozen default parameters on the imported history continued by live bars. Only signals whose signal bar came from the live feed are kept. A strategy is never given a bar that has not closed. Experimental versions are never scanned.
+- **Timing.** A signal is known when its bar closes, and the research enters at the next bar's open, which is the same moment. Each opportunity shows one of three states:
+  - ENTRY NOW: within the 15 minutes after the signal bar closes;
+  - ENTRY PASSED: entering later is not what was tested;
+  - ENDED: the strategy's time exit has passed.
+- **Research standing on every card.** The final holdout verdict, where one exists, outranks the validation verdict. Only PASS counts as research support. Today: MLH-1 FAIL (validation), MLH-2 INCONCLUSIVE (final holdout), MLH-3 INCONCLUSIVE (validation). So a banner says that no approved strategy has passed and that the signals are not recommendations.
+- **Blind, append-only record.** `marketlab-opportunities.timer` scans every minute, whether or not anyone has the page open. Each opportunity is kept once, from the first minute it was seen, together with that moment, the data-check result and the research verdict at that time. Database triggers refuse any change or deletion. This makes the record impossible to cherry-pick for stages 8 and 9.
+- **No live results.** The page shows no win/loss outcome for any live opportunity. It also shows no position size (stage 7) and places no order.
+
+**The live period is the forward holdout (owner decision, 2026-12-24).** The reserved final holdout, **2026-12-23 to 2027-06-30**, is exactly the live period. The owner chose to treat it as a forward test, answering "treat live as the forward test" to the choice between that and setting a different holdout. What follows from this:
+- Live signals may be watched as they happen.
+- Strategy rules stay frozen, every signal is recorded blind, and no running scoreboard of live results is shown.
+- The holdout is judged once, at the end, by the final evaluation.
+- If any strategy is changed after watching the live period, that is recorded as a holdout event (CLAUDE.md Rule 8), and the changed version needs a new, independent holdout for its final evaluation.
+
+**Tests:** 10 module tests and 1 page test:
+- every data check;
+- holdout-over-validation standing;
+- signals on live bars only;
+- no unclosed bar given to a strategy;
+- old signals not shown;
+- exact state boundaries;
+- the first sighting kept and the record append-only;
+- every opportunity recorded even when checks fail;
+- the real MLH-2 rules finding a live signal, with identical results when history is cut off at that moment.
+
+13 of 13 mutation checks were caught.
+
+**Data check:** on the real data of 24 Dec 2026, the scan finds MLH-2 SELL (signal bar 07:45 UTC, stop 3749.61, time exit 16:30) and MLH-1 BUY (signal bar 09:00 UTC, stop 3650.99, target 3671.94).

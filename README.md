@@ -153,6 +153,7 @@ every button calls the same tested engine code as the commands above.
 | Improvement ideas | Every testable idea from the recorded evidence (market conditions where a strategy lost, nearby parameter values that did better), labelled "supported" or "exploratory lead", each with a success rule fixed before testing. Turn one into an experimental version or dismiss it. The track record shows how many tested ideas held up on new data |
 | Live market | Live XAUUSD prices from your own MT5 (JustMarkets): LIVE / STALE status with the last update time, bid/ask/spread, recent 15-minute bars, an agreement check against your imported data, and the MT5 setup steps with the script and feed key. Nothing here trades |
 | Market analysis | Today's market in the research's own terms: trend strength, volatility, weekday and hour (completed days only, plus "today so far"), a 90-day chart with the 20-day average, and how each strategy's past trades did in conditions like now. Says "Not live" when the feed is stale. Not a signal |
+| Trade opportunities | What the approved strategies' frozen rules signal now, from live MT5 data only: direction, signal bar, stop, target, time exit, and whether the entry moment is now or has passed. Only used when the feed is LIVE, the agreement check passes and no bars are missing. Each card shows the strategy's research verdict; none has passed yet. Every opportunity is recorded once, permanently, by a server timer; live results are not shown (the live period is the reserved holdout). No position size and no orders |
 | Backtest | Guided single backtest: strategy, dataset, period, capital, risk, harsher-only costs, review, run |
 | Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
 | Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |
@@ -190,6 +191,9 @@ The application runs on your VPS behind the server's existing Caddy web server (
 - Restore: stop the app (`systemctl stop marketlab-dashboard`), unpack into an empty folder, move `db`, `data` and `reports` into `/var/lib/marketlab`, `chown -R marketlab:marketlab /var/lib/marketlab`, start the app.
 
 **Live prices** come from the MT5 script `deploy/mt5/MarketLabFeed.mq5` running on your Mac, through `https://<site>/feed/v1/bars` to the `marketlab-feed` service, and are stored in `/var/lib/marketlab/live`. The Live market page has the setup steps. The script never trades.
+
+**Trade opportunities** are found by `marketlab-opportunities.timer`, which runs `python -m marketlab opportunities-scan` every minute and appends any new opportunity to `/var/lib/marketlab/live/live.sqlite`. It has no network access and cannot trade.
+- Check: `ssh root@SERVER_IP 'systemctl list-timers marketlab-opportunities.timer; journalctl -u marketlab-opportunities -n 3 -o cat'`
 
 Details are in `docs/DECISIONS.md`, "MarketLab becomes a usable application; the server is the main workspace" and "Daily backups of the server workspace".
 

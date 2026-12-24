@@ -338,3 +338,38 @@ def test_market_analysis_page_not_live_then_live(monkeypatch, tmp_path: Path, re
     assert any("Live feed: LIVE" in m.value for m in at.markdown)
     assert any("no bars, not filled in" in m.value for m in at.markdown)        # 2025 to now: reported gap
     assert any(">4<" in m.value or "4</span>" in m.value for m in at.markdown)   # 4 live bars added
+
+
+def test_trade_opportunities_page_needs_live_data_and_names_failed_checks(monkeypatch, tmp_path: Path,
+                                                                          ready_config_dir: Path) -> None:
+    from datetime import datetime, timezone
+
+    from marketlab.live.feed import LiveStore
+    from marketlab.timeutils import parse_server_timezone
+
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    actions.run_test(dataset_id, paths, strategy_name="MLH-2", parameter_sensitivity=False)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Trade opportunities").run()
+    assert not at.exception, at.exception
+    assert any("Nothing to scan yet" in m.value for m in at.markdown)
+
+    # Fresh live bars, but long after the imported history ends (2025): the hole must block live use.
+    now = datetime.now(timezone.utc)
+    start = pd.Timestamp(now).floor("15min") - pd.Timedelta(hours=2)
+    rows = [[int((start + pd.Timedelta(minutes=15 * i)).value // 10**9), 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]
+            for i in range(4)]
+    LiveStore(live_dir / "live.sqlite").accept_message(
+        {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": rows,
+         "quote": {"bid": 2100.4, "ask": 2100.6, "server_time": int(now.timestamp()) - 5}},
+        parse_server_timezone("Etc/UTC"))
+    at.run()
+    assert not at.exception, at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "Live data checks: FAIL" in text and "missing between the imported history" in text
+    assert "can&#x27;t be compared" in text or "can't be compared" in text           # no shared bars with the history
+    assert "Research support" in text and "MLH-2" in text                              # no strategy has passed
+    assert "nothing below is an opportunity" in text

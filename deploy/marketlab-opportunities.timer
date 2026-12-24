@@ -1,0 +1,11 @@
+# Runs the trade-opportunity scan every minute, so every signal is recorded within about a minute of its bar
+# closing, whether or not anyone has the dashboard open.
+[Unit]
+Description=MarketLab trade-opportunity scan, every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:20
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
