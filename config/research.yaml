@@ -50,3 +50,22 @@ acceptance_criteria:
   must_pass_at_spread_multiplier: null # e.g. 1.5: profit factor and expectancy criteria must also hold at 1.5x spread
 
 restrictions: []             # free-text research restrictions approved by the owner
+
+# Extra tests of frozen strategies on data the research has never used. Each is FIXED before it runs and
+# may not be changed afterwards except through a recorded owner decision (docs/DECISIONS.md).
+out_of_sample_checks:
+  - name: "2020-2022 out-of-sample check"
+    status: fixed
+    fixed_on: 2026-12-24
+    approved_by: "owner, 2026-12-24 ('approve the plan')"
+    dataset_id: XAUUSD_M15_be69624cea_e838f8f7     # JustMarkets XAUUSD.m M15 from 2020-03-30 (earlier rows excluded, see manifest)
+    evaluate:
+      start: 2020-05-04     # trades are judged from here...
+      end: 2022-09-18       # ...to the day before the development period starts
+    warmup_from: 2020-03-30 # first five weeks: indicator history only (MLH-2's 20-day trend)
+    strategies: ["MLH-1 v0.1", "MLH-2 v0.1", "MLH-3 v0.1"]   # exactly as approved, default parameters
+    spread_multipliers: [1.0, 1.5, 2.0]
+    note: >-
+      Verdicts use the fixed acceptance_criteria above, unchanged. A PASS is extra supporting evidence only and
+      does not replace the forward test; a FAIL counts against the strategy. No strategy is changed because of it.
+      Caveat: MarketLab never used this data, but the rule ideas came from general trading knowledge.

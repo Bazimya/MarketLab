@@ -118,6 +118,7 @@ def _set_periods(dev, val, hold):
             "validation": {"start": val[0], "end": val[1]},
             "holdout": {"start": hold[0], "end": hold[1]},
         }
+        d["out_of_sample_checks"] = []     # these tests are about period order only (checks have their own tests)
 
     return change
 
@@ -207,3 +208,49 @@ def test_config_hash_is_stable_and_detects_changes(config_dir: Path) -> None:
     assert first == config_hash(load_config(config_dir))
     edit_yaml(config_dir / "research.yaml", lambda d: d["account"].update({"risk_per_trade_percent": 0.5}))
     assert config_hash(load_config(config_dir)) != first
+
+
+# --- out-of-sample checks ------------------------------------------------------------------------------------------
+
+
+def _with_check(config_dir: Path, **changes) -> Path:
+    check = {"name": "t", "status": "fixed", "fixed_on": "2026-12-24", "approved_by": "test", "dataset_id": "d",
+             "evaluate": {"start": "2020-05-04", "end": "2022-09-18"}, "warmup_from": "2020-03-30",
+             "strategies": ["MLH-2 v0.1"]}
+    check.update(changes)
+    edit_yaml(config_dir / "research.yaml", lambda d: d.update({"out_of_sample_checks": [check]}))
+    return config_dir
+
+
+def test_the_real_out_of_sample_plan_loads_and_sits_before_development() -> None:
+    from marketlab.config import load_config
+
+    c = load_config().research
+    check = c.out_of_sample_checks[0]
+    assert check.status == "fixed" and check.evaluate.end < c.periods.development.start
+    assert check.strategies == ["MLH-1 v0.1", "MLH-2 v0.1", "MLH-3 v0.1"]
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({"evaluate": {"start": "2020-05-04", "end": "2022-09-19"}}, "must end before the development period"),
+    ({"warmup_from": "2020-05-05"}, "warmup_from must be on or before"),
+    ({"strategies": []}, "names no strategy"),
+    ({"spread_multipliers": [1.5, 2.0]}, "base costs"),
+    ({"status": "draft"}, "status"),
+])
+def test_out_of_sample_check_guards(config_dir: Path, changes, expected) -> None:
+    from marketlab.config import load_config
+
+    with pytest.raises(Exception, match=expected):
+        load_config(_with_check(config_dir, **changes))
+
+
+def test_out_of_sample_check_may_not_touch_the_holdout(config_dir: Path) -> None:
+    # With periods in time order the development guard already covers this; it matters when no development
+    # period is set yet but a holdout is.
+    from marketlab.config import load_config
+
+    edit_yaml(config_dir / "research.yaml", lambda d: d.update({"periods": {
+        "holdout": {"start": "2021-01-01", "end": "2021-02-01"}}}))
+    with pytest.raises(Exception, match="touches the final holdout"):
+        load_config(_with_check(config_dir))

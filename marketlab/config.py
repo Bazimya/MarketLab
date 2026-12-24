@@ -287,12 +287,56 @@ class AcceptanceCriteria(StrictModel):
         return self
 
 
+class OutOfSampleCheck(StrictModel):
+    """An extra test of frozen strategies on data none of them was developed or validated on.
+
+    Fixed BEFORE it runs (owner decision). Its evaluated days must end before the development period starts, so the
+    data is genuinely unseen by the research, and may never touch the holdout. The verdict uses the same fixed
+    acceptance criteria as validation; nothing here can change a strategy.
+    """
+
+    name: str
+    status: Literal["fixed"]
+    fixed_on: date
+    approved_by: str
+    dataset_id: str
+    evaluate: Period                      # the days whose trades are judged
+    warmup_from: date                     # bars from here on may feed indicators; trades before `evaluate` don't count
+    strategies: list[str]                 # exact "NAME vVERSION" of approved strategies, frozen defaults only
+    spread_multipliers: list[float] = Field(default_factory=lambda: [1.0, 1.5, 2.0])
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _complete(self) -> "OutOfSampleCheck":
+        if not self.evaluate.is_set():
+            raise ValueError(f"out-of-sample check '{self.name}' needs evaluate start and end")
+        if self.warmup_from > self.evaluate.start:  # type: ignore[operator]
+            raise ValueError(f"out-of-sample check '{self.name}': warmup_from must be on or before evaluate.start")
+        if not self.strategies:
+            raise ValueError(f"out-of-sample check '{self.name}' names no strategy")
+        if 1.0 not in self.spread_multipliers:
+            raise ValueError(f"out-of-sample check '{self.name}' must include the base costs (1.0)")
+        return self
+
+
 class ResearchConfig(StrictModel):
     account: AccountSettings = Field(default_factory=AccountSettings)
     periods: ResearchPeriods = Field(default_factory=ResearchPeriods)
     cost_stress: CostStress = Field(default_factory=CostStress)
     acceptance_criteria: AcceptanceCriteria = Field(default_factory=AcceptanceCriteria)
     restrictions: list[str] = Field(default_factory=list)
+    out_of_sample_checks: list[OutOfSampleCheck] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _checks_on_unseen_data(self) -> "ResearchConfig":
+        dev, hold = self.periods.development, self.periods.holdout
+        for check in self.out_of_sample_checks:
+            if dev.is_set() and check.evaluate.end >= dev.start:  # type: ignore[operator]
+                raise ValueError(f"out-of-sample check '{check.name}' must end before the development period starts "
+                                 f"({dev.start}); later data has already been used by the research")
+            if hold.overlaps(check.warmup_from, check.evaluate.end):  # type: ignore[arg-type]
+                raise ValueError(f"out-of-sample check '{check.name}' touches the final holdout")
+        return self
 
 
 # ---------------------------------------------------------------------------

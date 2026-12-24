@@ -152,3 +152,41 @@ def test_cli_process_without_timezone_fails_cleanly(tmp_path: Path, unready_conf
     # A config without a broker timezone: processing must refuse with exit code 1.
     assert main(["--config-dir", str(unready_config_dir), "--log-dir", logs, "--data-root", root,
                  "data", "process", str(raw), "--timeframe", "M1"]) == 1
+
+
+# --- recorded exclusion -----------------------------------------------------------------------------------------------
+
+
+def test_exclusion_leaves_out_early_rows_records_them_and_keeps_raw(imported: Path, data_root: Path) -> None:
+    before = sha256_file(imported)
+    full = _process(imported, data_root)
+    cut = _process(imported, data_root, exclude_before=pd.Timestamp("2024-01-15 01:00"),
+                   exclusion_reason="test: rows before Monday left out")
+    assert sha256_file(imported) == before                                   # the raw file is never changed
+    assert cut.dataset_id != full.dataset_id                                 # a cut dataset never shares an id
+    out = pd.read_csv(cut.processed_path, keep_default_na=False)
+    whole = pd.read_csv(full.processed_path, keep_default_na=False)
+    kept = whole[whole["time_server"] >= "2024-01-15 01:00:00"]
+    assert len(out) == len(kept) and len(out) < len(whole)
+    assert out["source_line"].tolist() == kept["source_line"].tolist()      # original line numbers kept
+    assert out["flags"].tolist() == kept["flags"].tolist()                   # flags still line up with their rows
+    manifest = json.loads(cut.manifest_path.read_text())
+    excluded = manifest["records"]["excluded"]
+    assert excluded["rows"] == len(whole) - len(kept) and excluded["reason"] == "test: rows before Monday left out"
+    assert excluded["first"] == whole["time_server"].iloc[0]
+    assert excluded["last"] == whole[whole["time_server"] < "2024-01-15 01:00:00"]["time_server"].iloc[-1]
+    assert manifest["processing"]["parameters"]["exclude_before_server_time"] == "2024-01-15 01:00:00"
+    assert "none" in json.loads(full.manifest_path.read_text())["records"]["excluded"]
+
+
+def test_exclusion_needs_a_reason_and_a_server_clock_time(imported: Path, data_root: Path) -> None:
+    with pytest.raises(ValueError, match="reason"):
+        _process(imported, data_root, exclude_before=pd.Timestamp("2024-01-15 01:00"), exclusion_reason=" ")
+    with pytest.raises(ValueError, match="without a timezone"):
+        _process(imported, data_root, exclude_before=pd.Timestamp("2024-01-15 01:00", tz="UTC"), exclusion_reason="x")
+    assert not (data_root / "processed").exists()
+
+
+def test_uncut_dataset_id_is_unchanged_by_the_new_option(imported: Path, data_root: Path) -> None:
+    # The id of an uncut dataset must not move, or every earlier experiment would point at a "new" dataset.
+    assert _process(imported, data_root).dataset_id == _process(imported, data_root, exclude_before=None).dataset_id

@@ -109,6 +109,9 @@ def _build_parser() -> argparse.ArgumentParser:
     proc.add_argument("--format", default="mt5_bars", dest="format_name")
     proc.add_argument("--resample", nargs="*", default=[], choices=timeframes, help="higher timeframes to build")
     proc.add_argument("--boundary", choices=["server", "utc"], default="server", help="candle boundary clock")
+    proc.add_argument("--exclude-before", default=None,
+                      help="leave out raw rows stamped before this server time, e.g. '2020-03-30 00:00' (needs --reason)")
+    proc.add_argument("--reason", default="", help="why rows are left out (recorded in the manifest)")
 
     val = commands.add_parser("validate", help="run M5 validation of an approved strategy and print the verdict")
     val.add_argument("dataset", help="dataset id from 'data process', or its CSV in data/processed/")
@@ -200,6 +203,8 @@ def _run_data_command(args: argparse.Namespace, config: MarketLabConfig, logger)
         data_root=args.data_root,
         resample_to=args.resample,
         resample_boundary=args.boundary,
+        exclude_before=args.exclude_before,
+        exclusion_reason=args.reason,
     )
     print(result.report.summary_text())
     print(f"\nDataset:  {result.dataset_id}\nData:     {result.processed_path}\nManifest: {result.manifest_path}")

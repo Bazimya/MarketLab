@@ -1289,3 +1289,46 @@ The options rejected were "show everything now" (record the holdout as looked at
 **Reason:** the idea looked better on the development period (net +503 against −599 USD) but did not hold up on the validation period. It was INCONCLUSIVE, with 91 trades, profit factor 1.05 and 0.012 R per trade. The original MLH-2 v0.1 passed validation with 193 trades, profit factor 1.25 and 0.043 R. The Improvement ideas track record stays at "1 tested, 0 held up".
 
 **Impact:** MLH-2 v0.1 is unchanged and remains the approved version. The experimental version stays in the history and is never scanned for live opportunities.
+
+### Decision: Longer history imported from 30 Mar 2020, with a recorded exclusion
+
+**Date:** 2026-12-24
+
+**Decision:** The owner exported XAUUSD.m M15 from MT5 with unlimited bars (`XAUUSD.m_M15_201111020000_202612241930`, sha256 `be69624c…`). It is imported read-only into `data/raw/XAUUSD/` and processed as **XAUUSD_M15_be69624cea_e838f8f7**: 159,365 bars from 30 Mar 2020 (server time) to 24 Dec 2026, with 0 error rows. The owner chose "import from 30 Mar 2020".
+- **What the file holds before that date:**
+  - 2 Nov 2011 – 27 Sep 2019: one bar per day stamped 00:00 with spread 0, not 15-minute bars. The broker filled its missing M15 history with daily bars.
+  - 27 Sep – 16 Dec 2019: real M15 bars, followed by a 3½-month hole to 30 Mar 2020.
+
+  Using these as M15 would fabricate data.
+- **New pipeline option:** `data process --exclude-before "<server time>" --reason "<why>"` leaves out earlier raw rows. It records the rule, the number of rows left out (8,847), their first and last time, and the reason in the manifest, and adds the cut to the processing parameters, so the dataset ID differs from an uncut one. Without the option every row is kept and existing dataset IDs are unchanged. The raw file is never changed (Rule 1), and exclusions are documented and reproducible (Rule 2).
+- **Checks:**
+  - The 100,756 bars shared with the earlier dataset are identical, except its unfinished last bar (23 Dec 18:45 UTC), which this export holds finished.
+  - Unexplained gaps occur at the same rate (8.8 per 1,000 bars, mostly gold's daily break).
+  - Only the relative "outlier" flags shift slightly, because they are measured against the whole file.
+- **Note:** the newest import becomes the default history for the live pages. Its overlap matches the earlier dataset, so the agreement check is unaffected.
+
+**Tests:** 3 pipeline tests (the cut, its record and flag alignment; a reason and a server-clock time are required; uncut IDs are unchanged). 5 of 5 mutation checks were caught, and a no-op control survived.
+
+### Decision: 2020–2022 out-of-sample check of the frozen strategies — plan fixed before running
+
+**Date:** 2026-12-24
+
+**Decision:** The owner approved the plan ("approve the plan"). It is written to `config/research.yaml` under `out_of_sample_checks`, with status `fixed`, **before any code to run it exists and before any result has been seen.**
+- **Data:** XAUUSD_M15_be69624cea_e838f8f7.
+- **Evaluated days:** 4 May 2020 – 18 Sep 2022, ending the day before the development period (2022-09-19). Bars from 30 Mar 2020 are used only for indicator warm-up.
+- **Strategies:** MLH-1 v0.1, MLH-2 v0.1 and MLH-3 v0.1, exactly as approved, with default parameters. No parameter search and no experimental versions.
+- **Costs:** the configured base costs (spread 26 points, harsher than the period's typical 15–18, plus 5 points of slippage), and spread ×1.5 and ×2.
+- **Account:** 10,000 USD, 1% risk.
+- **Verdict:** the existing fixed acceptance criteria, unchanged (at least 100 trades, profit factor ≥ 1.2, expectancy ≥ 0.01 R, drawdown ≤ 25%). The result is PASS / FAIL / INCONCLUSIVE per strategy, and every run is recorded in the experiment database, including failures.
+- **Meaning:** a PASS is extra supporting evidence only; it does not replace the forward test. A FAIL counts against the strategy. No strategy is changed because of it.
+- **Caveat:** MarketLab never used this data, but the rule ideas came from general trading knowledge.
+
+**Enforced in code:** `OutOfSampleCheck` in `marketlab/config.py` refuses a check:
+- that isn't `fixed`;
+- whose evaluated days reach the development period;
+- that touches the holdout;
+- that has no strategy;
+- that leaves out the base costs;
+- whose warm-up starts after its evaluated days.
+
+Each guard has a test, and all were mutation-checked. The runner that executes the check is the next step.

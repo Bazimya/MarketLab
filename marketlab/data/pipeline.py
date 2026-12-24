@@ -14,6 +14,11 @@ timezone, so you can inspect a new export before the broker clock is known.
   5. optionally build higher timeframes, each with its own file and manifest;
   6. re-hash the raw file to prove it wasn't changed.
 
+Optional exclusion: `exclude_before` (a server-clock time) leaves out every raw row stamped earlier, for example
+history the broker filled with daily bars stamped as M15. It needs a written reason. The cut is recorded in the
+manifest (rows left out, their first and last time, the reason) and in the processing parameters, so the dataset id
+differs from an uncut one. The raw file itself is never changed. Without it, every raw row is kept, as before.
+
 The dataset_id contains the raw file's hash and a hash of the processing settings,
 so the same input with the same settings always gives the same id, and a changed
 setting gives a new dataset instead of overwriting the old one.
@@ -118,8 +123,16 @@ def process_raw_file(
     data_root: Path = DEFAULT_DATA_ROOT,
     resample_to: Sequence[str] = (),
     resample_boundary: str = "server",
+    exclude_before: Optional[pd.Timestamp] = None,
+    exclusion_reason: str = "",
 ) -> ProcessResult:
     timeframe_delta(timeframe)  # validates the name
+    if exclude_before is not None:
+        exclude_before = pd.Timestamp(exclude_before)
+        if exclude_before.tzinfo is not None:
+            raise ValueError("exclude_before is a server-clock time: give it without a timezone")
+        if not exclusion_reason.strip():
+            raise ValueError("leaving rows out needs a written reason (CLAUDE.md Rule 2)")
     raw_path = ensure_in_raw_store(raw_path, data_root)
     if sessions.broker_server_timezone is None:
         raise TimezoneUnresolvedError(
@@ -131,6 +144,19 @@ def process_raw_file(
     raw_hash_before = sha256_file(raw_path)
 
     bars, read_flags = read_bars(raw_path, fmt)
+    exclusion: Optional[dict[str, Any]] = None
+    if exclude_before is not None:
+        cut = (bars["time_server"] < exclude_before).to_numpy()
+        left_out = bars.loc[cut, "time_server"]
+        exclusion = {
+            "rule": f"raw rows stamped before {exclude_before:%Y-%m-%d %H:%M:%S} server time are left out",
+            "reason": exclusion_reason.strip(),
+            "rows": int(cut.sum()),
+            "first": None if left_out.empty else f"{left_out.min():%Y-%m-%d %H:%M:%S}",
+            "last": None if left_out.empty else f"{left_out.max():%Y-%m-%d %H:%M:%S}",
+        }
+        bars = bars.loc[~cut].reset_index(drop=True)
+        read_flags = {name: np.asarray(mask)[~cut] for name, mask in read_flags.items()}
     utc, ambiguous, nonexistent = server_to_utc(bars["time_server"], clock)
     bars["time_utc"] = utc
     read_flags["ambiguous_local_time"] = ambiguous.to_numpy()
@@ -153,6 +179,8 @@ def process_raw_file(
         "outlier_threshold": formats.validation.outlier_threshold,
         "timeframe": timeframe,
     }
+    if exclusion is not None:                 # only then: an uncut dataset keeps its id
+        parameters["exclude_before_server_time"] = f"{exclude_before:%Y-%m-%d %H:%M:%S}"
     dataset_id = f"{instrument}_{timeframe}_{raw_hash_before[:10]}_{_short_hash(parameters)[:8]}"
 
     output = pd.DataFrame(
@@ -205,7 +233,8 @@ def process_raw_file(
             "total": int(len(output)),
             "rows_with_errors": report_dict["rows_with_errors"],
             "flag_counts": {issue["check"]: issue["count"] for issue in report_dict["issues"]},
-            "excluded": "none - every raw row is present; problem rows are flagged in the 'flags' column",
+            "excluded": exclusion if exclusion is not None
+            else "none - every raw row is present; problem rows are flagged in the 'flags' column",
         },
         "validation_report": f"{dataset_id}.validation.json",
         "result": {"path": str(processed_path.relative_to(Path(data_root))), "sha256": processed_hash},
