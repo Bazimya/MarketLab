@@ -255,3 +255,49 @@ def test_improvement_ideas_page_turns_an_idea_into_a_version_and_tracks_it(monke
     expected = pr.held_up(insights.latest_validation(groups, "MLH-2 v0.1"),
                           insights.latest_validation(groups, "MLH-2 v0.1-x1"), 30)[0]
     assert job.outcome.summary_experiment_id and track["Held up?"].iloc[0] == {True: "Yes", False: "No"}[expected]
+
+
+def test_live_market_page_key_status_and_agreement(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    from datetime import datetime, timezone
+
+    from marketlab.live import key as feed_key
+    from marketlab.live.feed import LiveStore
+    from marketlab.research.datasets import load_research_dataset
+    from marketlab.timeutils import parse_server_timezone
+
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Live market").run()
+    assert not at.exception, at.exception
+    assert any("Live feed: NO FEED" in m.value for m in at.markdown)
+    assert not (live_dir / "live.sqlite").exists()                      # the page never creates the database
+
+    at.button(key="live_new_key").click().run()
+    assert not at.exception
+    [shown] = [x.value for x in at.code]
+    assert feed_key.check_key(live_dir, shown)
+    at.run()
+    assert not at.code                                                   # shown once only
+    assert any("can't be shown again" in m.value for m in at.markdown)
+
+    # Deliveries copied from the imported bars (the test broker clock is UTC, so server time = UTC).
+    bars = load_research_dataset(dataset_id, paths.data_root).bars.iloc[-40:]
+    def message(frame, bump=0.0):
+        rows = [[int(t.value // 10**9), o, h + bump, l, c, 10, 20]
+                for t, o, h, l, c in zip(frame["time_utc"], frame["open"], frame["high"], frame["low"], frame["close"])]
+        return {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": rows,
+                "quote": {"bid": 2000.0, "ask": 2000.2, "server_time": int(datetime.now(timezone.utc).timestamp()) - 5}}
+    store = LiveStore(live_dir / "live.sqlite")
+    clock = parse_server_timezone("Etc/UTC")
+    assert store.accept_message(message(bars.iloc[:30]), clock).stored == 30
+    at.run()
+    assert not at.exception, at.exception
+    assert any("Live feed: LIVE" in m.value for m in at.markdown)
+    assert any("Agreement check: PASS" in m.value and "30 of 30" in m.value for m in at.markdown)
+
+    store.accept_message(message(bars.iloc[30:32], bump=1.0), clock)        # two bars that differ from the data
+    at.run()
+    assert any("Agreement check: FAIL" in m.value and "30 of 32" in m.value for m in at.markdown)

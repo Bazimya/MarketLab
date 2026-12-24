@@ -1079,3 +1079,50 @@ The change looked like a large improvement on the data it was found on and made 
 - New page between Insights and Backtest. Insights links to it.
 
 **Track record at adoption:** 1 idea tested (`MLH-2 v0.1-x1`), 0 held up.
+
+---
+
+### Decision: Stage 4 — live XAUUSD prices from the owner's own MT5 terminal
+
+**Date:** 2026-12-24
+
+**Decision:** The owner chose this source on 2026-12-24 from three options, shown with their costs:
+- **MT5 on the Mac (chosen):** free, exact JustMarkets prices, no new login anywhere.
+- **MT5 on the server under Wine:** 24/7, but it needs a broker login on the server.
+- **A free price API such as Twelve Data:** not JustMarkets prices, and it is unconfirmed whether gold is in the free tier.
+
+MetaApi was not offered: it needs broker credentials held by a third party, which runs against CLAUDE.md Rule 11.
+
+How it works:
+- **MT5 script** `deploy/mt5/MarketLabFeed.mq5`, run in the owner's MT5:
+  - every 5 s it sends the bid/ask with the broker's server time and the latest *completed* M15 bars; the first delivery sends about two weeks of bars;
+  - it contains no trading functions and sends no account details.
+- **Receiver** `marketlab/live/receiver.py`, service `marketlab-feed`:
+  - Python standard library only, listening on 172.17.0.1:8502; Caddy forwards `/feed/*` only;
+  - every request needs the **feed key**, compared in constant time;
+  - limits: 120 requests a minute, 512 KB per message, and a one-minute lockout after 10 wrong keys;
+  - it can only store prices.
+- **Feed key** `marketlab/live/key.py`:
+  - created on the dashboard, behind the password, and shown once; only its SHA-256 hash is stored (`live/feed_key.json`, mode 600);
+  - a new key disables the old one;
+  - it is not a broker credential, and it never passes through Claude.
+- **Checks and storage** `marketlab/live/feed.py`, in a separate database `live/live.sqlite`, so research records are untouched:
+  - bar times are converted with the configured broker timezone, using the same function as the importer. Bars in a daylight-saving gap or overlap are refused, not guessed;
+  - only completed bars are accepted. Each bar's prices are checked (low ≤ open/close ≤ high, all above zero) and its time must fall on a 15-minute boundary;
+  - a stored bar is never changed or deleted (database triggers); a different later copy is recorded as a conflict;
+  - every delivery is logged with its receive time.
+- **Freshness:** LIVE only while the last delivery is at most 60 s old, otherwise STALE. `FeedStatus.usable` is the gate later stages must use, so nothing live runs on stale data.
+- **Agreement check:** live bars are compared with the latest imported M15 dataset on shared times, to within half a tick. This proves the feed, its clock conversion and the research data are the same prices.
+- **Page** "Live market": status (refreshing every 10 s), bid/ask/spread, a 3-day M15 chart, the agreement check, step-by-step MT5 setup, the script download and the feed key.
+- **Backups:** the daily backup now also snapshots `live/live.sqlite` and the key's hash.
+
+**Reason:** This is stage 4 of the owner's vision. The strategies were researched on JustMarkets bars, so a different feed could produce signals the broker would not, and the agreement check makes that testable rather than assumed.
+
+**Limitations:**
+- Live only while the Mac is awake and MT5 is running.
+- The script was written for MT5 but **could not be compiled here** (no MetaEditor on this machine). Its message format is tested by a test that builds messages the same way.
+- WebRequest has to be allowed for the site in MT5's options.
+
+**Impact:**
+- New package `marketlab/live`, a new systemd service, a `/feed/*` route in the shared Caddyfile (the marketlab block only), and a new state folder `/var/lib/marketlab/live`.
+- No broker connection for execution, and no orders.

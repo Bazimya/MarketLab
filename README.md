@@ -151,6 +151,7 @@ every button calls the same tested engine code as the commands above.
 | Strategy versions | Experimental versions of approved strategies: propose a change (skip trades in a market condition, or new parameter values) with its reason and evidence, run the same full validation, compare with the original side by side, and record your decision. The original never changes, and an unapproved version can never reach the final holdout |
 | Insights | What the research has learned: strategy scoreboard, win rate against break-even, performance by market condition (trend, volatility, weekday, hour), winners versus losers, evidence-backed findings and proposed experiments |
 | Improvement ideas | Every testable idea from the recorded evidence (market conditions where a strategy lost, nearby parameter values that did better), labelled "supported" or "exploratory lead", each with a success rule fixed before testing. Turn one into an experimental version or dismiss it. The track record shows how many tested ideas held up on new data |
+| Live market | Live XAUUSD prices from your own MT5 (JustMarkets): LIVE / STALE status with the last update time, bid/ask/spread, recent 15-minute bars, an agreement check against your imported data, and the MT5 setup steps with the script and feed key. Nothing here trades |
 | Backtest | Guided single backtest: strategy, dataset, period, capital, risk, harsher-only costs, review, run |
 | Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
 | Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |
@@ -186,6 +187,8 @@ The application runs on your VPS behind the server's existing Caddy web server (
 - Back up now: `ssh root@SERVER_IP systemctl start marketlab-backup`
 - Off-server copy to this Mac: `deploy/fetch_backup.sh root@SERVER_IP` (to `~/MarketLab-backups`, checksum verified). Do this now and then, because a backup on the server is lost if the server is.
 - Restore: stop the app (`systemctl stop marketlab-dashboard`), unpack into an empty folder, move `db`, `data` and `reports` into `/var/lib/marketlab`, `chown -R marketlab:marketlab /var/lib/marketlab`, start the app.
+
+**Live prices** come from the MT5 script `deploy/mt5/MarketLabFeed.mq5` running on your Mac, through `https://<site>/feed/v1/bars` to the `marketlab-feed` service, and are stored in `/var/lib/marketlab/live`. The Live market page has the setup steps. The script never trades.
 
 Details are in `docs/DECISIONS.md`, "MarketLab becomes a usable application; the server is the main workspace" and "Daily backups of the server workspace".
 

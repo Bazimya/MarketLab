@@ -26,7 +26,7 @@ from dotenv import load_dotenv  # noqa: E402
 from marketlab.ui import auth  # noqa: E402
 from marketlab.ui import data_access as da  # noqa: E402
 from marketlab.ui import theme  # noqa: E402
-from marketlab.ui import views_insights, views_proposals, views_research, views_versions, views_workspace  # noqa: E402
+from marketlab.ui import views_insights, views_live, views_proposals, views_research, views_versions, views_workspace  # noqa: E402
 from marketlab.ui.common import DISCLAIMER  # noqa: E402
 
 # Settings file (default: the project's .env). The server's own environment always wins over the file.
@@ -81,6 +81,7 @@ PAGES = {
     "Strategy versions": views_versions.page_versions,
     "Insights": views_insights.page_insights,
     "Improvement ideas": views_proposals.page_proposals,
+    "Live market": views_live.page_live,
     "Backtest": views_research.page_backtest,
     "Validation": views_research.page_validation,
     "Results": views_research.page_results,

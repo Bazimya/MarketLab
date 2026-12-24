@@ -9,5 +9,14 @@ marketlab.kigalicoffeelab.online {
         X-Robots-Tag "noindex, nofollow"
         -Server
     }
-    reverse_proxy host.docker.internal:8501
+    # Live prices from the MarketLab MT5 script (stage 4). Only /feed/ goes to the receiver.
+    handle /feed/* {
+        request_body {
+            max_size 1MB
+        }
+        reverse_proxy host.docker.internal:8502
+    }
+    handle {
+        reverse_proxy host.docker.internal:8501
+    }
 }

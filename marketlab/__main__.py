@@ -135,6 +135,12 @@ def _build_parser() -> argparse.ArgumentParser:
     create.add_argument("--evidence", default="{}", help="JSON object describing the evidence the idea came from")
     create.add_argument("--label", default="")
 
+    feed = commands.add_parser("feed-serve", help="receive live prices from the MarketLab MT5 script")
+    feed.add_argument("--host", default="127.0.0.1")
+    feed.add_argument("--port", type=int, default=8502)
+    feed.add_argument("--live-dir", type=Path, default=None,
+                      help="live data folder (default: $MARKETLAB_LIVE_DIR or live/ in the project)")
+
     pw = commands.add_parser("ui-password", help="set the dashboard password (only a hash is stored)")
     pw.add_argument("--env-file", type=Path, default=PROJECT_ROOT / ".env")
     pw.add_argument("--print-only", action="store_true", help="print the hash instead of writing it to .env")
@@ -283,6 +289,15 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _run_validate_command(args, config)
         elif args.command == "version":
             return _run_version_command(args)
+        elif args.command == "feed-serve":
+            import os
+
+            from marketlab.live.feed import DEFAULT_LIVE_DIR
+            from marketlab.live.receiver import serve
+            from marketlab.timeutils import parse_server_timezone
+
+            live_dir = args.live_dir or Path(os.environ.get("MARKETLAB_LIVE_DIR", str(DEFAULT_LIVE_DIR)))
+            serve(args.host, args.port, live_dir, parse_server_timezone(config.sessions.broker_server_timezone))
         elif args.command == "ui-password":
             return _run_ui_password(args)
         elif args.command == "ui":

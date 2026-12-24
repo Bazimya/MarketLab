@@ -5,6 +5,8 @@
 #   db/marketlab.sqlite   a consistent snapshot (SQLite backup API, safe while the app is running)
 #   data/                 original exports (read-only), processed datasets, manifests, import history
 #   reports/              every report and trade list
+#   live/live.sqlite      a consistent snapshot of the live prices received from MT5 (if any), and
+#   live/feed_key.json    the feed key's hash (never the key), so a restore keeps the MT5 script working
 # plus a .sha256 file. A backup is checked before it is kept: the snapshot must pass SQLite's integrity
 # check, and the archive must list cleanly. A failed backup leaves no file behind and the service fails
 # (visible in `systemctl status marketlab-backup`). Backups older than KEEP_DAYS are removed, but the
@@ -37,7 +39,24 @@ print(f"database snapshot ok: {rows} experiments")
 PY
 fi
 
-tar -czf "$work/$name" -C "$work" db -C "$STATE" --exclude='selftest-*' data reports
+mkdir -p "$work/live"
+if [ -f "$STATE/live/live.sqlite" ]; then
+  python3 - "$STATE/live/live.sqlite" "$work/live/live.sqlite" <<'PY'
+import sqlite3, sys
+src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+ok = dst.execute("PRAGMA integrity_check").fetchone()[0]
+rows = dst.execute("SELECT count(*) FROM bars").fetchone()[0]
+dst.close(); src.close()
+if ok != "ok":
+    sys.exit(f"live database snapshot failed the integrity check: {ok}")
+print(f"live snapshot ok: {rows} bars")
+PY
+fi
+[ -f "$STATE/live/feed_key.json" ] && cp -p "$STATE/live/feed_key.json" "$work/live/"
+
+tar -czf "$work/$name" -C "$work" db live -C "$STATE" --exclude='selftest-*' data reports
 tar -tzf "$work/$name" >/dev/null
 (cd "$work" && sha256sum "$name" > "$name.sha256")
 mv "$work/$name.sha256" "$DEST/"

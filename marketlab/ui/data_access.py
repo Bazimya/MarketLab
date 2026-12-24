@@ -19,6 +19,7 @@ import pandas as pd
 
 from marketlab.config import DEFAULT_CONFIG_DIR, PROJECT_ROOT, ConfigError, config_hash, load_config
 from marketlab.data.raw_store import DEFAULT_DATA_ROOT
+from marketlab.live.feed import DEFAULT_LIVE_DIR
 from marketlab.research.registry import DEFAULT_DB_PATH, git_state
 from marketlab.research.validation import readiness_problems
 from marketlab.strategies import APPROVED_STRATEGIES
@@ -35,6 +36,7 @@ class Paths:
     db_path: Path
     data_root: Path
     report_dir: Path
+    live_dir: Path = DEFAULT_LIVE_DIR
 
     @classmethod
     def from_environment(cls) -> "Paths":
@@ -45,6 +47,7 @@ class Paths:
             db_path=Path(env("MARKETLAB_DB_PATH", str(DEFAULT_DB_PATH))),
             data_root=Path(env("MARKETLAB_DATA_ROOT", str(DEFAULT_DATA_ROOT))),
             report_dir=Path(env("MARKETLAB_REPORT_DIR", str(DEFAULT_REPORT_DIR))),
+            live_dir=Path(env("MARKETLAB_LIVE_DIR", str(DEFAULT_LIVE_DIR))),
         )
 
 

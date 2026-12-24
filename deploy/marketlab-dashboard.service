@@ -20,6 +20,7 @@ Environment=HOME=/var/lib/marketlab
 Environment=MARKETLAB_DATA_ROOT=/var/lib/marketlab/data
 Environment=MARKETLAB_DB_PATH=/var/lib/marketlab/db/marketlab.sqlite
 Environment=MARKETLAB_REPORT_DIR=/var/lib/marketlab/reports
+Environment=MARKETLAB_LIVE_DIR=/var/lib/marketlab/live
 Environment=MARKETLAB_UI_ACTIONS=on
 StateDirectory=marketlab
 StateDirectoryMode=0750

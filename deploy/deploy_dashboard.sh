@@ -40,7 +40,7 @@ if [ -d app ]; then
   rm -rf app.old && mv app app.old
 fi
 mv app.new app
-install -d -o marketlab -g marketlab -m 0750 /var/lib/marketlab /var/lib/marketlab/data /var/lib/marketlab/db /var/lib/marketlab/reports
+install -d -o marketlab -g marketlab -m 0750 /var/lib/marketlab /var/lib/marketlab/data /var/lib/marketlab/db /var/lib/marketlab/reports /var/lib/marketlab/live /var/lib/marketlab/logs
 [ -d venv ] || python3.12 -m venv venv
 venv/bin/pip install -q --upgrade pip >/dev/null
 venv/bin/pip install -q -r app/requirements.txt
@@ -48,12 +48,15 @@ venv/bin/pip install -q -r app/requirements.txt
 chown -R root:marketlab /opt/marketlab/app
 chmod -R u=rwX,g=rX,o= /opt/marketlab/app
 [ -f app/.env ] && chmod 640 app/.env
-cp app/deploy/marketlab-dashboard.service /etc/systemd/system/marketlab-dashboard.service
+cp app/deploy/marketlab-dashboard.service app/deploy/marketlab-feed.service /etc/systemd/system/
 cp app/deploy/marketlab-backup.service app/deploy/marketlab-backup.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now marketlab-backup.timer >/dev/null 2>&1
 systemctl enable --now marketlab-dashboard >/dev/null 2>&1
-systemctl restart marketlab-dashboard
+systemctl enable --now marketlab-feed >/dev/null 2>&1
+systemctl restart marketlab-dashboard marketlab-feed
 for i in $(seq 1 30); do curl -fs http://172.17.0.1:8501/_stcore/health >/dev/null && break; sleep 1; done
 curl -fs http://172.17.0.1:8501/_stcore/health >/dev/null && echo "dashboard running: revision $(cat app/REVISION)" || { journalctl -u marketlab-dashboard -n 30 --no-pager; exit 1; }
+for i in $(seq 1 15); do curl -fs http://172.17.0.1:8502/feed/v1/health >/dev/null && break; sleep 1; done
+curl -fs http://172.17.0.1:8502/feed/v1/health >/dev/null && echo "feed receiver running" || { journalctl -u marketlab-feed -n 30 --no-pager; exit 1; }
 REMOTE

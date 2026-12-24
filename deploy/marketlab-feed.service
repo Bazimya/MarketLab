@@ -1,0 +1,36 @@
+# systemd service for the MarketLab live-price receiver (stage 4).
+# Installed to /etc/systemd/system/marketlab-feed.service by deploy/deploy_dashboard.sh.
+#
+# It receives prices from the MarketLab MT5 script (deploy/mt5/MarketLabFeed.mq5) on the Docker bridge
+# address only (172.17.0.1:8502). Caddy forwards https://<site>/feed/... to it; nothing else reaches it.
+# It stores prices in /var/lib/marketlab/live and can do nothing else: no orders, no broker connection.
+
+[Unit]
+Description=MarketLab live-price receiver
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=marketlab
+Group=marketlab
+WorkingDirectory=/opt/marketlab/app
+Environment=HOME=/var/lib/marketlab
+Environment=MARKETLAB_LIVE_DIR=/var/lib/marketlab/live
+ExecStart=/opt/marketlab/venv/bin/python -m marketlab --log-dir /var/lib/marketlab/logs feed-serve --host 172.17.0.1 --port 8502
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/marketlab
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
