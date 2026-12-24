@@ -1148,3 +1148,17 @@ How it works:
 **Reason:** This is stage 5 of the owner's vision, "live market analysis". Describing today in the research's own terms is what makes the research usable live, and it keeps stage 6 (opportunities) honest: a condition the research knows little about is shown as such.
 
 **Not included:** no signals, entries, stops or advice; those are stage 6, from LIVE data only.
+
+### Decision: The agreement check sets apart a research file's unfinished last bar
+
+**Date:** 2026-12-24
+
+**Decision:** The Live market agreement check failed on the first real connection: 941 of 942 shared bars matched to the cent. The one mismatch was the research dataset's own last bar (23 Dec 18:45 UTC, 20:45 server time). Both copies had the same open, high and low, but the close differed (live 3606.45 against research 3606.26), and the research copy had 1,290 ticks against the live feed's 2,439. So the MT5 export was made while that candle was still forming. The feed and its clock conversion were correct.
+
+`feed.agreement` now treats one case separately. If the dataset's **last** bar has the same open as the live bar, and a high-low range inside the finished live bar's range (the shape a candle has part-way through forming), that bar is reported as `unfinished_last`. It is shown on the page with both closes, and it is left out of the match count and the largest difference. Every other bar must still agree to within half a tick, or the check fails. A lookalike anywhere other than the file's last bar still fails, as does a last bar with a different open or a wider range. All of these are tested, and the guards are mutation-checked (6 of 6 caught).
+
+**Reason:** This is an honest difference, not a broken feed. Calling it FAIL pointed the owner at the timezone and the symbol, which were both right. Hiding it would also be wrong, so it is stated on the page.
+
+**Impact on research data:** the dataset `XAUUSD_M15_d30afee46a_de720e04` contains one unfinished final bar, and past backtests read it as a normal bar. Its effect is limited to anything that used the dataset's final bar, which is at most one 15-minute candle at the very end. The raw file is unchanged (Rule 1). A future import should be exported after the last candle has closed, or have its final bar treated as unconfirmed.
+
+**Alternatives considered:** dropping the last bar of every dataset (rejected: it would silently remove data), or comparing tick volume (not possible, because the processed bars do not carry it).

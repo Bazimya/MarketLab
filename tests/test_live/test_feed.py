@@ -152,6 +152,56 @@ def test_agreement_counts_bars_within_half_a_tick() -> None:
     assert agreement(live.iloc[3:], data)["overlap"] == 0
 
 
+def _shared(n: int = 4) -> tuple[pd.DataFrame, pd.DataFrame]:
+    t = pd.date_range("2026-12-23 17:00", periods=n, freq="15min", tz="UTC")
+    data = pd.DataFrame({"time_utc": t, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5})
+    return data.copy(), data
+
+
+def test_research_files_unfinished_last_bar_is_set_apart_and_reported() -> None:
+    live, data = _shared()
+    # The real case: exported while forming - same open, narrower range, different close.
+    data.loc[3, ["high", "low", "close"]] = [100.8, 99.5, 100.2]
+    result = agreement(live, data)
+    assert result["verdict"] == "PASS"
+    assert (result["overlap"], result["compared"], result["agree"]) == (4, 3, 3)
+    assert result["unfinished_last"]["close_data"] == 100.2 and result["unfinished_last"]["close_live"] == 100.5
+    assert result["max_difference"] == 0.0                     # the set-apart bar is not in the headline numbers
+
+
+@pytest.mark.parametrize("change", [
+    {"open": 100.1},                       # a different open is not a forming candle
+    {"high": 101.2},                       # the research range is WIDER than the finished bar
+    {"low": 98.7},
+])
+def test_last_bar_that_is_not_an_unfinished_candle_still_fails(change: dict) -> None:
+    live, data = _shared()
+    for k, v in change.items():
+        data.loc[3, k] = v
+    result = agreement(live, data)
+    assert result["verdict"] == "FAIL" and result["unfinished_last"] is None and result["compared"] == 4
+
+
+def test_only_the_research_files_last_bar_can_be_set_apart() -> None:
+    live, data = _shared()
+    data.loc[2, ["high", "close"]] = [100.8, 100.2]           # same shape, but not the file's last bar
+    result = agreement(live, data)
+    assert result["verdict"] == "FAIL" and result["unfinished_last"] is None
+    data.loc[3, ["high", "close"]] = [100.8, 100.2]           # an unfinished last bar does not excuse bar 2
+    result = agreement(live, data)
+    assert result["verdict"] == "FAIL" and result["unfinished_last"] is not None and result["agree"] == 2
+
+
+def test_last_live_bar_beyond_the_file_is_not_mistaken_for_the_files_last_bar() -> None:
+    live, data = _shared()
+    data = data.iloc[:3].copy()                                # file ends one bar earlier than the live feed
+    live.loc[2, ["high", "close"]] = [101.2, 100.9]            # the finished live bar grew past the file's last bar
+    result = agreement(live, data)
+    assert result["unfinished_last"] is not None and result["verdict"] == "PASS"
+    data.loc[1, "close"] = 100.3
+    assert agreement(live, data)["verdict"] == "FAIL"
+
+
 # --- feed key --------------------------------------------------------------------------------------------------------
 
 

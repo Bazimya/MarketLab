@@ -101,11 +101,18 @@ def _agreement(paths: da.Paths, store: LiveStore) -> None:
         theme.note(f"No live bar overlaps {c.dataset_label(row, paths)} yet. When the MT5 script starts it sends about "
                    "two weeks of bars; those that overlap the imported history are compared here.")
         return
-    share = result["share"]
-    verdict = "PASS" if result["agree"] == result["overlap"] else "FAIL"
-    reasons = [f"{result['agree']} of {result['overlap']} shared bars ({share:.1%}) match {row['dataset_id']} to within "
-               f"half a tick; the largest difference is {result['max_difference']:.2f} USD. Shared period: "
+    verdict = result["verdict"]
+    share = f" ({result['share']:.1%})" if result["share"] is not None else ""
+    largest = f"{result['max_difference']:.2f}" if result["max_difference"] is not None else "-"
+    reasons = [f"{result['agree']} of {result['compared']} shared bars{share} match {row['dataset_id']} to within "
+               f"half a tick; the largest difference is {largest} USD. Shared period: "
                f"{result['first']:%d %b %H:%M} to {result['last']:%d %b %H:%M} UTC."]
+    unfinished = result["unfinished_last"]
+    if unfinished is not None:
+        reasons.append(f"Set apart, not counted: the research file's last bar ({unfinished['time_utc']:%d %b %H:%M} "
+                       f"UTC) was still forming when the file was exported from MT5. It has the same open and a "
+                       f"narrower range, and closes at {unfinished['close_data']:.2f} where the finished bar closed at "
+                       f"{unfinished['close_live']:.2f}. The research data holds that one unfinished bar.")
     if verdict == "FAIL":
         reasons.append("Differences mean the live feed, or its clock conversion, is not the data the strategies were "
                        "tested on. Check the broker timezone setting and the symbol before relying on live data.")

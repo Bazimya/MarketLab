@@ -304,17 +304,38 @@ def _ago(seconds: float) -> str:
 
 
 def agreement(live: pd.DataFrame, research: pd.DataFrame, tick_size: float = 0.01) -> dict[str, Any]:
-    """Compare live bars with dataset bars at the same UTC times. Prices agree when within half a tick."""
+    """Compare live bars with dataset bars at the same UTC times. Prices agree when within half a tick.
+
+    One case is set apart instead of counted as a disagreement: the dataset's own LAST bar, when it looks like a
+    candle that was still forming when the file was exported from MT5 - the same open, and a high-low range inside
+    the finished live bar's range (a candle only ever widens as it forms; only its close can move both ways). It is
+    reported as `unfinished_last`, never hidden, and any other mismatch still fails the check. The verdict is PASS
+    only when every other shared bar agrees.
+    """
     merged = live[["time_utc", "open", "high", "low", "close"]].merge(
         research[["time_utc", "open", "high", "low", "close"]], on="time_utc", suffixes=("_live", "_data"))
-    result: dict[str, Any] = {"overlap": int(len(merged)), "live_bars": int(len(live))}
+    result: dict[str, Any] = {"overlap": int(len(merged)), "live_bars": int(len(live)), "unfinished_last": None}
     if merged.empty:
-        result.update({"agree": 0, "share": None, "max_difference": None, "first": None, "last": None})
+        result.update({"agree": 0, "compared": 0, "share": None, "max_difference": None, "first": None,
+                       "last": None, "verdict": None})
         return result
     diffs = pd.concat([(merged[f"{k}_live"] - merged[f"{k}_data"]).abs() for k in ("open", "high", "low", "close")],
                       axis=1).max(axis=1)
-    agree = diffs <= tick_size / 2 + PRICE_TOLERANCE
-    result.update({"agree": int(agree.sum()), "share": float(agree.mean()), "max_difference": float(diffs.max()),
+    half = tick_size / 2 + PRICE_TOLERANCE
+    agree = diffs <= half
+    compared = pd.Series(True, index=merged.index)
+    last = merged.index[merged["time_utc"] == research["time_utc"].max()]
+    if len(last) and not agree[last[0]]:
+        row = merged.loc[last[0]]
+        if (abs(row["open_live"] - row["open_data"]) <= half and row["high_data"] <= row["high_live"] + half
+                and row["low_data"] >= row["low_live"] - half):
+            compared[last[0]] = False
+            result["unfinished_last"] = row.to_dict()
+    checked = agree[compared]
+    result.update({"agree": int(checked.sum()), "compared": int(compared.sum()),
+                   "share": float(checked.mean()) if len(checked) else None,
+                   "max_difference": float(diffs[compared].max()) if len(checked) else None,
                    "first": merged["time_utc"].min(), "last": merged["time_utc"].max(),
-                   "examples": merged[~agree].head(5).to_dict("records")})
+                   "verdict": "PASS" if bool(checked.all()) else "FAIL",
+                   "examples": merged[compared & ~agree].head(5).to_dict("records")})
     return result
