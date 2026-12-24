@@ -69,7 +69,7 @@ def daily_context(bars: pd.DataFrame) -> pd.DataFrame:
     """One row per completed trading day: what was known when it ended (its `end_utc`)."""
     daily = build_daily_bars(bars[["time_utc", "open", "high", "low", "close"]])
     if daily.empty:
-        return pd.DataFrame(columns=["end_utc", "trend_strength", "vol_percentile"])
+        return pd.DataFrame(columns=["end_utc", "trend_strength", "vol_percentile", "close", "average", "atr"])
     atr = daily_true_range(daily).rolling(ATR_DAYS, min_periods=ATR_DAYS).mean()
     sma = daily["close"].rolling(TREND_DAYS, min_periods=TREND_DAYS).mean()
     strength = (daily["close"] - sma) / atr
@@ -83,7 +83,8 @@ def daily_context(bars: pd.DataFrame) -> pd.DataFrame:
         if len(history) >= VOL_MIN_HISTORY:
             pct[i] = float((history < values[i]).mean())   # share of the previous days with a smaller ATR
     return pd.DataFrame({"end_utc": daily["end_utc"].to_numpy(), "trend_strength": strength.to_numpy(float),
-                         "vol_percentile": pct})
+                         "vol_percentile": pct, "close": daily["close"].to_numpy(float),
+                         "average": sma.to_numpy(float), "atr": atr.to_numpy(float)})
 
 
 def _trend_label(strength: float, direction: str) -> str:

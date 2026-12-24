@@ -4,6 +4,8 @@ never touch the final holdout, and are switched off where MARKETLAB_UI_ACTIONS=o
 from __future__ import annotations
 
 import stat
+
+import pandas as pd
 from pathlib import Path
 
 import pytest
@@ -301,3 +303,38 @@ def test_live_market_page_key_status_and_agreement(monkeypatch, tmp_path: Path, 
     store.accept_message(message(bars.iloc[30:32], bump=1.0), clock)        # two bars that differ from the data
     at.run()
     assert any("Agreement check: FAIL" in m.value and "30 of 32" in m.value for m in at.markdown)
+
+
+def test_market_analysis_page_not_live_then_live(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    from datetime import datetime, timezone
+
+    from marketlab.live.feed import LiveStore
+    from marketlab.timeutils import parse_server_timezone
+
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    actions.run_test(dataset_id, paths, strategy_name="MLH-2", parameter_sensitivity=False)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Market analysis").run()
+    assert not at.exception, at.exception
+    assert any("Live feed: NO FEED" in m.value and "as of 01 Jan 2025 00:00 UTC" in m.value for m in at.markdown)
+    table = at.dataframe[0].value
+    assert set(table["Strategy"]) == {"MLH-2"} and len(table) == 5
+    assert table["Past trades"].sum() > 0
+
+    # Live bars continuing after a gap (the test broker clock is UTC, so server time = UTC).
+    now = datetime.now(timezone.utc)
+    start = pd.Timestamp(now).floor("15min") - pd.Timedelta(hours=2)
+    rows = [[int((start + pd.Timedelta(minutes=15 * i)).value // 10**9), 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]
+            for i in range(4)]
+    LiveStore(live_dir / "live.sqlite").accept_message(
+        {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": rows,
+         "quote": {"bid": 2100.4, "ask": 2100.6, "server_time": int(now.timestamp()) - 5}},
+        parse_server_timezone("Etc/UTC"))
+    at.run()
+    assert not at.exception, at.exception
+    assert any("Live feed: LIVE" in m.value for m in at.markdown)
+    assert any("no bars, not filled in" in m.value for m in at.markdown)        # 2025 to now: reported gap
+    assert any(">4<" in m.value or "4</span>" in m.value for m in at.markdown)   # 4 live bars added

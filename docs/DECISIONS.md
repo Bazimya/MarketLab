@@ -1126,3 +1126,25 @@ How it works:
 **Impact:**
 - New package `marketlab/live`, a new systemd service, a `/feed/*` route in the shared Caddyfile (the marketlab block only), and a new state folder `/var/lib/marketlab/live`.
 - No broker connection for execution, and no orders.
+
+---
+
+### Decision: Stage 5 — live market analysis in the research's own terms
+
+**Date:** 2026-12-24
+
+**Decision:** A new "Market analysis" page, backed by `marketlab/live/analysis.py`.
+- **One price history:** the latest imported M15 dataset continued by live bars from the MT5 feed. Where both have a bar, the research copy is used, since the agreement check shows they match. A gap between them is reported with its start and end and never filled.
+- **Snapshot of the moment, using exactly the Stage 1 definitions:**
+  - trend = (last completed daily close − 20-day average) ÷ daily ATR(14), "strong" at 1 ATR or more;
+  - volatility percentile against the previous 250 days, in thirds;
+  - weekday and hour on the London clock.
+
+  Only bars complete at that moment are used. Trend and volatility come from completed days only (a day ends at 17:00 New York). "Today so far" (open, range in ATRs, last price) is shown separately and labelled unfinished. Tests cover a later-price collapse, a crash of the unfinished day, a bar still forming, and every trend wording, all mutation-checked.
+- **Research context:** for each approved strategy, its development-period trades taken in the same condition as now. The trend condition is like-for-like by direction ("if buying now" counts past longs only). Each row shows the trade count, win rate, average R, 95% range and an evidence note ("too few trades", "range crosses zero").
+- **Freshness:** when the feed is not LIVE, the page says "Not live" and describes the market as of the newest bar available. It never presents old figures as current.
+- **Small addition to Stage 1:** `conditions.daily_context` also returns the close, 20-day average and ATR it already computed. Existing outputs are unchanged and tested.
+
+**Reason:** This is stage 5 of the owner's vision, "live market analysis". Describing today in the research's own terms is what makes the research usable live, and it keeps stage 6 (opportunities) honest: a condition the research knows little about is shown as such.
+
+**Not included:** no signals, entries, stops or advice; those are stage 6, from LIVE data only.
