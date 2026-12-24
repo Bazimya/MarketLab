@@ -866,3 +866,38 @@ Implementation details the rules left open:
 **Consequences:**
 - The holdout has been used. Any change made after this result (to the account size, the risk or the stop) would be shaped by it and must not be judged on this holdout again (Rule 8). A future final evaluation needs new, independent data: for example, forward data from 2026-12-23 onward.
 - Follow-up: store rejection reasons in experiment records, so this kind of question can be answered without re-reading data.
+
+### Decision: MLH-3 v0.1 rules approved and implemented; holdout replaced with future data
+
+**Date:** 2026-12-23
+
+**Decision:**
+- **Rules:** the owner approved `docs/STRATEGY_RULES_MLH3.md` as written ("approved, build and test MLH-3"). It is now frozen; a test pins its sha256 `f4404d8e…c271f`. The strategy is implemented in `marketlab/strategies/mlh3.py` and registered.
+- **Holdout replaced:** the owner also approved the new holdout of **2026-12-23 to 2027-06-30** (future data). The old holdout (2026-02-17 to 2026-12-22) was recorded in the database as holdout event 2 (`contaminated`), with the reason "retired: seen in the MLH-2 final evaluation, MLH-3 designed afterwards; MLH-2 not changed". It is not used to judge MLH-3 or later strategies. Validation only uses the development and validation periods, so the retired period is never read by it.
+
+Implementation details the rules left open:
+- The failure window ("break bar plus the next 3 bars") is measured in time (3 × 15 minutes after the break bar's open), so data gaps can't stretch it.
+- If both sides signal on the same bar, the day is skipped, because the order inside the bar is unknown.
+- PDH/PDL come from the last trading day completed before 08:00 London.
+- Warm-up is 4 × 96 bars.
+
+**Before testing:** a structure-only count on development data (signals, not results) showed signals on about 44% of days. The validation period may therefore have fewer than 100 trades. This is a known risk listed in the rules.
+
+**Tests:** 16 strategy tests and a validate end-to-end test. Mutation checks were caught for using the unfinished day, for no failure deadline and for allowing both sides on one bar. A fourth mutation (stop taken from the signal bar only) was missed at first. A test where the break bar holds the extreme was added, and it now catches it.
+
+**Impact:** This is hypothesis 3 on this dataset.
+
+### Result: first MLH-3 v0.1 validation — INCONCLUSIVE (losing)
+
+**Date:** 2026-12-23
+
+**Result:** Validation summary `960f1d3507ee4ff689480154bfaf2bce` gave the verdict **INCONCLUSIVE**: only 73 validation trades against the fixed minimum of 100.
+- **Validation period:** the other criteria also failed. Profit factor 0.78, expectancy −0.138R, net −955 USD, max drawdown 15.9%. The 95% bootstrap interval for expectancy is −0.40R to +0.13R.
+- **Development period:** lost too (285 trades, profit factor 0.89, −1,554 USD).
+- **Without costs:** it loses even with zero costs (profit factor 0.86).
+- **Walk-forward:** 2 of 4 windows were positive.
+- **No trades were rejected for sizing.** The tight stops worked as intended.
+- **Parameter sensitivity on development:** 7 of 8 variations were negative. One (reward_risk = 2.0) was positive. It is not adopted: picking it after seeing results would be fitting, and would be a new version judged on new data.
+- **Holdout:** not accessed. The new holdout is future data.
+
+**Impact:** M5 decision point. No evidence of an edge.

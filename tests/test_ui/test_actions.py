@@ -71,7 +71,7 @@ def test_run_button_records_a_validation_and_opens_it(monkeypatch, tmp_path: Pat
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
     at.sidebar.radio[0].set_value("Run a test").run()
-    assert not at.exception and at.selectbox[0].value["name"] == "MLH-2"      # newest strategy by default
+    assert not at.exception and at.selectbox[0].value["name"] == "MLH-3"      # newest strategy by default
     at.selectbox[0].set_value(at.selectbox[0].options[0]).run()                # options are labels in AppTest
     assert at.selectbox[1].value == dataset_id
     at.checkbox[0].uncheck().run()                      # no parameter sensitivity: faster test

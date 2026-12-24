@@ -38,7 +38,7 @@ def test_project_config_matches_the_recorded_decisions(config_dir: Path) -> None
     config = load_config(config_dir)
     periods = config.research.periods
     assert [(str(p.start), str(p.end)) for p in (periods.development, periods.validation, periods.holdout)] == [
-        ("2022-09-19", "2025-04-09"), ("2025-04-10", "2026-02-16"), ("2026-02-17", "2026-12-22")]
+        ("2022-09-19", "2025-04-09"), ("2025-04-10", "2026-02-16"), ("2026-12-23", "2027-06-30")]   # holdout replaced 2026-12-23
     assert config.sessions.broker_server_timezone == "Europe/Athens"
     criteria = config.research.acceptance_criteria
     assert criteria.status == "fixed" and str(criteria.fixed_on) == "2026-12-23"
