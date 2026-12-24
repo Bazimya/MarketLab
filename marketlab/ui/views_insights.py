@@ -209,6 +209,8 @@ def page_insights(paths: da.Paths) -> None:
                        f"{after['mean_r']:+.3f} R. That is in-sample, the reason for the idea, not evidence it works.")
             st.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(p.test_plan, start=1)))
 
+    c.go_button("See every improvement idea, including unproven leads", "Improvement ideas", key="ins_to_ideas")
+
     with st.expander("Words used on this page"):
         for term in ("Win rate", "Break-even win rate", "R", "Expectancy", "Profit factor", "Max drawdown", "ATR",
                      "Volatility", "Trend", "95% range", "In-sample", "Out-of-sample"):

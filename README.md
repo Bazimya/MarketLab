@@ -150,6 +150,7 @@ every button calls the same tested engine code as the commands above.
 | Strategies | The strategy library: plain-English rules, parameters, research so far. EDGE v2.1 is listed as not available (rules unrecovered) |
 | Strategy versions | Experimental versions of approved strategies: propose a change (skip trades in a market condition, or new parameter values) with its reason and evidence, run the same full validation, compare with the original side by side, and record your decision. The original never changes, and an unapproved version can never reach the final holdout |
 | Insights | What the research has learned: strategy scoreboard, win rate against break-even, performance by market condition (trend, volatility, weekday, hour), winners versus losers, evidence-backed findings and proposed experiments |
+| Improvement ideas | Every testable idea from the recorded evidence (market conditions where a strategy lost, nearby parameter values that did better), labelled "supported" or "exploratory lead", each with a success rule fixed before testing. Turn one into an experimental version or dismiss it. The track record shows how many tested ideas held up on new data |
 | Backtest | Guided single backtest: strategy, dataset, period, capital, risk, harsher-only costs, review, run |
 | Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
 | Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |

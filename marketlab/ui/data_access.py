@@ -172,6 +172,13 @@ def list_strategy_versions(paths: Paths):
     return views
 
 
+def list_proposal_events(paths: Paths) -> list[dict[str, Any]]:
+    """The owner's dismissals and reopenings of improvement ideas (read-only; empty on an older database)."""
+    if not _has_table(paths, "proposal_events"):
+        return []
+    return _query(paths, "SELECT * FROM proposal_events ORDER BY event_id")
+
+
 def experiments_table(experiments: list[dict[str, Any]]) -> pd.DataFrame:
     rows = []
     for e in experiments:

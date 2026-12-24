@@ -9,6 +9,7 @@ It creates and uses db/marketlab.sqlite, which has these tables:
 - holdout_events           every access to, or contamination of, the final holdout (Rule 8)
 - strategy_versions        every experimental version of an approved strategy: what changed, why, on what evidence
 - strategy_version_events  what happened to each version afterwards (validated, owner decisions)
+- proposal_events          the owner's dismissals (and reopenings) of improvement ideas
 
 The protection lives INSIDE the database, as triggers (small rules SQLite runs
 automatically), not just in this Python code:
@@ -42,6 +43,7 @@ VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE", "INVALID")
 HOLDOUT_EVENT_TYPES = ("accessed", "contaminated")
 CHANGE_TYPES = ("skip_condition", "parameters")
 VERSION_EVENTS = ("validated", "approved", "rejected", "keep_researching")
+PROPOSAL_EVENTS = ("dismissed", "reopened")
 
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS schema_info (
@@ -113,6 +115,15 @@ CREATE TABLE IF NOT EXISTS strategy_version_events (
     experiment_id  TEXT REFERENCES experiments(experiment_id)
 );
 
+CREATE TABLE IF NOT EXISTS proposal_events (
+    event_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_key  TEXT NOT NULL,
+    base_name     TEXT NOT NULL,
+    occurred_at   TEXT NOT NULL,
+    event         TEXT NOT NULL CHECK (event IN {PROPOSAL_EVENTS}),
+    note          TEXT NOT NULL CHECK (length(trim(note)) > 0)
+);
+
 CREATE TRIGGER IF NOT EXISTS experiments_no_delete
 BEFORE DELETE ON experiments
 BEGIN
@@ -148,6 +159,18 @@ CREATE TRIGGER IF NOT EXISTS holdout_events_no_update
 BEFORE UPDATE ON holdout_events
 BEGIN
     SELECT RAISE(ABORT, 'holdout events are permanent history (CLAUDE.md Rule 8)');
+END;
+
+CREATE TRIGGER IF NOT EXISTS proposal_events_no_delete
+BEFORE DELETE ON proposal_events
+BEGIN
+    SELECT RAISE(ABORT, 'proposal decisions are permanent history');
+END;
+
+CREATE TRIGGER IF NOT EXISTS proposal_events_no_update
+BEFORE UPDATE ON proposal_events
+BEGIN
+    SELECT RAISE(ABORT, 'proposal decisions are permanent history');
 END;
 
 CREATE TRIGGER IF NOT EXISTS strategy_versions_no_delete
@@ -477,4 +500,22 @@ class ExperimentRegistry:
             else:
                 rows = conn.execute("SELECT * FROM strategy_version_events WHERE version_id = ? ORDER BY event_id",
                                     (version_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    # -- improvement ideas (proposals) -------------------------------------------------
+
+    def record_proposal_event(self, proposal_key: str, base_name: str, event: str, note: str) -> int:
+        if event not in PROPOSAL_EVENTS:
+            raise RegistryError(f"event must be one of {PROPOSAL_EVENTS}")
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """INSERT INTO proposal_events (proposal_key, base_name, occurred_at, event, note)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (proposal_key, base_name, _now(), event, note.strip()),
+            )
+            return int(cursor.lastrowid)
+
+    def list_proposal_events(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM proposal_events ORDER BY event_id").fetchall()
         return [dict(row) for row in rows]

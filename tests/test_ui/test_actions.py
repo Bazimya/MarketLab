@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from marketlab.research import catalog, insights
 from marketlab.ui import actions
 from marketlab.ui import auth
 from marketlab.ui import data_access as da
@@ -199,3 +200,58 @@ def test_strategy_versions_page_create_test_compare_decide(monkeypatch, tmp_path
     at.sidebar.radio[0].set_value("Strategy versions").run()
     assert not at.exception
     assert not any(b.key and b.key.startswith(("ver_run", "ver_new", "ver_decide")) for b in at.button)
+
+
+def test_improvement_ideas_page_turns_an_idea_into_a_version_and_tracks_it(monkeypatch, tmp_path: Path,
+                                                                           ready_config_dir: Path) -> None:
+    from marketlab.research import proposals as pr
+
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    actions.run_test(dataset_id, paths, strategy_name="MLH-2", parameter_sensitivity=False)
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Improvement ideas").run()            # the real idea finder, on real records
+    assert not at.exception, at.exception
+
+    def planted(feature, condition):
+        change = {"feature": feature, "conditions": [condition]}
+        return pr.Idea(pr.proposal_key("MLH-2", "0.1", "skip_condition", change), "MLH-2", "0.1", "skip_condition",
+                       change, f"MLH-2 without “{condition}” trades", "planted for the test", pr.EXPLORATORY,
+                       "Market conditions", {"source": "test"}, {"trades": 100, "mean_r": 0.0},
+                       {"trades": 60, "mean_r": 0.1})
+
+    ideas = [planted("weekday", "Monday"), planted("weekday", "Friday")]
+    monkeypatch.setattr(pr, "condition_ideas", lambda *a, **k: list(ideas))
+    monkeypatch.setattr(pr, "parameter_ideas", lambda *a, **k: [])
+    at.run()
+    assert not at.exception, at.exception
+    monday, friday = (f"idea_{i.key}" for i in ideas)
+    assert any("Success rule, fixed now" in m.value for m in at.markdown)
+
+    at.button(key=f"{monday}_create").click().run()
+    assert not at.exception, at.exception
+    [view] = da.list_strategy_versions(paths)
+    assert view.record["change"] == {"feature": "weekday", "conditions": ["Monday"]}
+    assert view.record["evidence"]["prediction"].startswith("Holds up only if")
+    at.run()
+    assert not any(b.key == f"{monday}_create" for b in at.button)       # an idea is recorded only once
+
+    at.button(key=f"{friday}_dismiss").click().run()                      # no note: refused
+    assert da.list_proposal_events(paths) == []
+    at.text_input(key=f"{friday}_note").input("weekday effects are usually noise").run()
+    at.button(key=f"{friday}_dismiss").click().run()
+    assert not at.exception and [e["event"] for e in da.list_proposal_events(paths)] == ["dismissed"]
+    assert not any(b.key == f"{friday}_create" for b in at.button)
+    at.button(key=f"{friday}_reopen").click().run()
+    assert [e["event"] for e in da.list_proposal_events(paths)] == ["dismissed", "reopened"]
+
+    job = actions.run_test(dataset_id, paths, strategy_name="MLH-2", parameter_sensitivity=False,
+                           version_id=view.record["version_id"])
+    at.run()
+    assert not at.exception, at.exception
+    track = at.dataframe[0].value
+    assert track["Version"].tolist() == ["MLH-2 v0.1-x1"]
+    groups = catalog.group_experiments(da.list_experiments(paths))
+    expected = pr.held_up(insights.latest_validation(groups, "MLH-2 v0.1"),
+                          insights.latest_validation(groups, "MLH-2 v0.1-x1"), 30)[0]
+    assert job.outcome.summary_experiment_id and track["Held up?"].iloc[0] == {True: "Yes", False: "No"}[expected]

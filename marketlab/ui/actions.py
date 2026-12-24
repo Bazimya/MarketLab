@@ -100,6 +100,23 @@ def create_version(paths: Paths, *, base_name: str, change_type: str, change: di
                                        evidence, label=label)
 
 
+def turn_idea_into_version(paths: Paths, idea) -> dict:
+    from marketlab.research import proposals
+    config = load_config(paths.config_dir)
+    return proposals.turn_into_version(ExperimentRegistry(paths.db_path), idea,
+                                       int(config.research.acceptance_criteria.min_trades))
+
+
+def dismiss_idea(paths: Paths, idea, note: str) -> int:
+    from marketlab.research import proposals
+    return proposals.dismiss(ExperimentRegistry(paths.db_path), idea, note)
+
+
+def reopen_idea(paths: Paths, idea) -> int:
+    from marketlab.research import proposals
+    return proposals.reopen(ExperimentRegistry(paths.db_path), idea)
+
+
 def decide_version(paths: Paths, version_id: str, decision: str, note: str) -> int:
     """The owner's decision on an experimental version. Only the dashboard offers this."""
     from marketlab.research import experimental

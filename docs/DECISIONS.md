@@ -1045,3 +1045,37 @@ Rules carried into the later stages:
 | Verdict | PASS | INCONCLUSIVE (91 trades, below 100; profit factor below 1.2) |
 
 The change looked like a large improvement on the data it was found on and made things worse on data it hadn't seen. That is the textbook sign of fitting noise. The original stays as it is. The owner's decision on the version is pending.
+
+---
+
+### Decision: Stage 3 — research improvement proposals with a fixed success rule and a track record
+
+**Date:** 2026-12-24
+
+**Decision:** A new "Improvement ideas" page, backed by `marketlab/research/proposals.py`. It lists every testable idea that the recorded development-period evidence suggests, and turns one into an experimental version (Stage 2) only when the owner clicks.
+- **Sources:**
+  - **Market conditions** (Stage 1 labels). A condition qualifies if its trades averaged below zero, it has at least 30 trades, at least 30 trades remain without it, and the rest averaged at least 0.05 R more. The labels "No trend data yet" and "Not enough history" are excluded, because they mean too little history, not a market state.
+  - **Parameter sensitivity.** A run from the validation's sensitivity grid qualifies if it averaged at least 0.05 R more than the approved value on the development period, with at least 30 trades. The value is matched against the strategy's own grid, never read from free text.
+- **Labels:**
+  - **Supported by evidence:** the condition is a Stage 1 finding, meaning its 99% range lies wholly below zero.
+  - **Exploratory lead:** everything else. Parameter ideas are always exploratory, because the best of several nearby values looks good partly by chance; the number of values tried is shown.
+  - Ranking: supported first, then by the in-sample gain per trade.
+- **Success rule, fixed before any test:** an idea holds up only if, on the validation period at base costs, its average R per trade is higher than the original's *and* it has at least the minimum trade count from `config/research.yaml`. It must also be comparable: same dataset and window. The rule is stored in the version's evidence when the idea is turned into a version, so it can't be changed after seeing results.
+- **Track record:** for every experimental version, held up / didn't / not judged yet, with the original's and the version's R per trade. The page calls this the honest base rate for trusting the next idea.
+- **Decisions:**
+  - An idea is turned into a version at most once. A version created by hand with the same change is recognised as the same idea, through a stable key.
+  - Dismissals and reopenings need a note and are kept in a new append-only table, `proposal_events`.
+  - Every idea card shows how many versions the validation period has already judged.
+
+**Reason:** This is stage 3 of the owner's vision, "research improvement proposals". Stage 1 proposed ideas only from findings, and none exist, which left the owner with nothing testable and no sense of how often ideas work. Listing leads as clearly labelled leads, with a fixed success rule and a visible track record, lets research move forward without presenting weak evidence as strong.
+
+**Alternatives considered:**
+- Testing ideas automatically: rejected. Every test reuses the validation period, so the owner decides which ideas are worth that.
+- Searching parameter values beyond the approved sensitivity grid: rejected. That would be optimisation, which CLAUDE.md §13 rules out.
+- A looser success rule, such as "not worse": rejected. An improvement must improve.
+
+**Impact:**
+- Registry: new `proposal_events` table, created automatically.
+- New page between Insights and Backtest. Insights links to it.
+
+**Track record at adoption:** 1 idea tested (`MLH-2 v0.1-x1`), 0 held up.
