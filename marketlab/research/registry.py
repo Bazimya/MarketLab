@@ -143,14 +143,30 @@ def git_state(repo_dir: Path = PROJECT_ROOT) -> tuple[Optional[str], Optional[bo
             ["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True, timeout=10
         )
         if commit.returncode != 0:
-            return None, None
+            return _deployed_revision(repo_dir)
         status = subprocess.run(
             ["git", "status", "--porcelain"], cwd=repo_dir, capture_output=True, text=True, timeout=10
         )
         dirty = bool(status.stdout.strip()) if status.returncode == 0 else None
         return commit.stdout.strip(), dirty
     except (OSError, subprocess.TimeoutExpired):
+        return _deployed_revision(repo_dir)
+
+
+def _deployed_revision(repo_dir: Path) -> tuple[Optional[str], Optional[bool]]:
+    """On the server there is no git: deploy/deploy_dashboard.sh writes the commit to a REVISION file.
+
+    'abc1234-uncommitted' means the deployed files had uncommitted changes, so it is recorded as dirty.
+    """
+    path = Path(repo_dir) / "REVISION"
+    if not path.is_file():
         return None, None
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        return None, None
+    if text.endswith("-uncommitted"):
+        return text[: -len("-uncommitted")], True
+    return text, False
 
 
 class ExperimentRegistry:

@@ -104,7 +104,7 @@ def test_wrong_password_then_lockout_then_right_password(monkeypatch, tmp_path: 
     assert "Too many wrong passwords" in at.error[0].value and len(at.text_input) == 0   # no form while locked
     at.session_state["locked_until"] = 0.0      # time passes
     _sign_in(at.run(), PASSWORD)
-    assert not at.exception and at.sidebar.radio[0].value == "Home"
+    assert not at.exception and at.sidebar.radio[0].value == "Dashboard"
 
 
 def test_every_page_renders_on_an_empty_project(monkeypatch, tmp_path: Path) -> None:
@@ -127,24 +127,30 @@ def test_every_page_renders_real_records(monkeypatch, tmp_path: Path, ready_conf
 
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
-    assert at.sidebar.radio[0].value == "Home" and sum("✅" in m.value for m in at.markdown) == 4
-    at.sidebar.radio[0].set_value("Overview").run()
-    assert at.metric[1].value == "READY" and at.metric[2].value in {"PASS", "FAIL", "INCONCLUSIVE"}
+    assert at.sidebar.radio[0].value == "Dashboard" and not at.exception
+    page = " ".join(m.value for m in at.markdown)
+    assert ">Ready<" in page and "Validation" in page and "Final holdout" in page   # readiness, latest findings
 
     at.sidebar.radio[0].set_value("Results").run()
     assert not at.exception
-    assert any(df.value.shape[0] >= 2 for df in at.dataframe)            # two summaries listed
-    assert any("Verdict:" in m.value for m in at.markdown)
+    assert len(at.selectbox[0].options) == 2                               # two experiments: validation, holdout
+    assert any("verdict: " in m.value for m in at.markdown)
+    for option in at.selectbox[0].options:                                  # every experiment opens
+        at.selectbox[0].select(option).run()
+        assert not at.exception
 
     at.sidebar.radio[0].set_value("Experiments").run()
-    assert not at.exception
-    experiments = da.list_experiments(da.Paths.from_environment())
-    with_trades = next(e["experiment_id"] for e in experiments if (e.get("trade_count") or 0) > 0 and "headline" not in (e.get("metrics") or {}))
-    at.selectbox[0].set_value(with_trades).run()
+    assert not at.exception and at.dataframe[0].value.shape[0] == 2
+    assert set(at.dataframe[0].value["Kind"]) == {"Validation", "Final holdout"}
+    at.multiselect(key="exp_compare").select(at.multiselect(key="exp_compare").options[0])
+    at.multiselect(key="exp_compare").select(at.multiselect(key="exp_compare").options[1]).run()
     assert not at.exception
 
     at.sidebar.radio[0].set_value("Datasets").run()
-    assert not at.exception and at.dataframe[0].value["dataset_id"].iloc[0] == dataset_id
+    assert not at.exception and at.dataframe[0].value["Candles"].iloc[0] > 0
+    assert dataset_id in " ".join(m.value for m in at.markdown)             # technical record keeps the id
+    at.sidebar.radio[0].set_value("Strategies").run()
+    assert not at.exception and any("Not available" in m.value for m in at.markdown)   # EDGE v2.1 shown honestly
     at.sidebar.radio[0].set_value("Holdout log").run()
     assert not at.exception and at.dataframe[0].value["event_type"].tolist() == ["accessed"]
 

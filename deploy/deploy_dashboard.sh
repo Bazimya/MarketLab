@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy (or update) the MarketLab dashboard code on the server. Run from the project folder on the Mac:
 #     deploy/deploy_dashboard.sh root@SERVER_IP [--allow-uncommitted]
-# Copies the committed code (git archive HEAD). Never data, .env, logs or anything .gitignore excludes.
+# Copies the committed code and settings (git archive HEAD). Never data, .env, logs or anything .gitignore excludes.
 # --allow-uncommitted sends the current files instead (still only files git tracks or would track).
 set -euo pipefail
 target="${1:?usage: deploy/deploy_dashboard.sh root@SERVER_IP [--allow-uncommitted]}"
@@ -33,19 +33,18 @@ fi
 ssh "$target" 'bash -s' <<'REMOTE'
 set -euo pipefail
 cd /opt/marketlab
-# Keep results and secrets that live on the server (published from the Mac, or set there).
+# Keep the password setting that lives only on the server. Settings (config/) come from the commit.
+# Research data, the database and reports live in /var/lib/marketlab and are never touched by a deploy.
 if [ -d app ]; then
-  for keep in .env db reports data config; do
-    [ -e "app/$keep" ] && { rm -rf "app.new/$keep"; mv "app/$keep" "app.new/$keep"; }
-  done
+  [ -e app/.env ] && mv app/.env app.new/.env
   rm -rf app.old && mv app app.old
 fi
 mv app.new app
-mkdir -p app/db app/reports app/data/manifests
+install -d -o marketlab -g marketlab -m 0750 /var/lib/marketlab /var/lib/marketlab/data /var/lib/marketlab/db /var/lib/marketlab/reports
 [ -d venv ] || python3.12 -m venv venv
 venv/bin/pip install -q --upgrade pip >/dev/null
 venv/bin/pip install -q -r app/requirements.txt
-# Code and results: owned by root, readable by the marketlab user, never writable by it.
+# Code and settings: owned by root, readable by the marketlab user, never writable by it.
 chown -R root:marketlab /opt/marketlab/app
 chmod -R u=rwX,g=rX,o= /opt/marketlab/app
 [ -f app/.env ] && chmod 640 app/.env

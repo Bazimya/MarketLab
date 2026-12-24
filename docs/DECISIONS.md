@@ -18,6 +18,7 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | M5: validation and verdict | **Machinery complete, awaiting owner acceptance check** (160 tests passing in total). Tested only on a synthetic random walk with a test-only strategy. **No research verdict exists**: no approved strategy, no real data, and the inputs below are missing. M5 is a decision point; nothing further is started |
 | M3: strategy implementation | **MLH-1 v0.1 implemented, awaiting owner acceptance check** (194 tests passing in total, including the `validate` command). Rules approved 2026-12-22. Tested on hand-built and synthetic bars only; **no backtest on real gold data exists** |
 | Dashboard (UI) | **Built, awaiting owner acceptance check** (208 tests passing in total). Read-only, password-protected. **Installed on the VPS (2026-12-22)**, not yet public: waiting for the DNS record and the dashboard password |
+| Application (UI) | **Rebuilt 2026-12-24 as a usable application** (see "MarketLab becomes a usable application"); online imports, backtests and validations run on the server; awaiting owner acceptance check |
 | Owner inputs outstanding | Broker and XAUUSD specs (with costs); broker timezone; research periods and holdout; account and risk settings; acceptance criteria; MT5 sample exports |
 
 ---
@@ -901,3 +902,34 @@ Implementation details the rules left open:
 - **Holdout:** not accessed. The new holdout is future data.
 
 **Impact:** M5 decision point. No evidence of an edge.
+
+### Decision: MarketLab becomes a usable application; the server is the main workspace
+
+**Date:** 2026-12-24
+
+**Decision:** On the owner's instruction ("audit the deployed application and turn it into a usable product"), the Streamlit interface was rebuilt around ten pages: Dashboard, Datasets, Import data, Strategies, Backtest, Validation, Results, Experiments, Settings and Holdout log. Streamlit was kept: the problems were information design and missing workflows, not the framework. The UI still contains no core calculation; new logic lives in tested modules:
+- `marketlab/data/importer.py`: guided import (format detection, column mapping, preview, a whole-file check that stores nothing, import, append-only import history in `data/import_history.jsonl`). Failed attempts are logged too, without server paths.
+- `marketlab/research/jobs.py`: `run_single_backtest`. An approved strategy runs exactly as approved, on a chosen period, with chosen capital and risk (0–10%). Costs can only be made harsher than configured (spread × 1–5, slippage ≥ configured), and changed costs are labelled `stress_test`. The holdout is refused, and so are dates outside the dataset. It gets no verdict.
+- `marketlab/research/catalog.py`: readable experiment names and grouping.
+- `marketlab/research/datasets.py`: coverage and suitability checks.
+- `marketlab/backtest/metrics.py`: `equity_and_drawdown`, the same definition as `max_drawdown`.
+- `marketlab/strategies/library.py`: plain-English strategy cards. They summarise the frozen rules documents and read parameter values from the code.
+- Validation runs now record their evaluated window (`data_info.evaluated_window`), so the tested period can be shown without warm-up bars.
+
+**Server:**
+- The server is now where research runs (`MARKETLAB_UI_ACTIONS=on`). Data, the database and reports are written to `/var/lib/marketlab` (the systemd unit sets `MARKETLAB_DATA_ROOT`, `MARKETLAB_DB_PATH` and `MARKETLAB_REPORT_DIR`), the unit's only writable path. Code and `config/` stay root-owned and read-only.
+- Deploys no longer carry `db`, `reports`, `data` or `config` over from the old app folder; config now comes from the commit.
+- `deploy/publish_results.sh` was removed: copying the Mac's database over the server's would erase online research. It is replaced by `deploy/seed_server_state.sh`, a one-time copy that refuses if the server already has a database.
+- Without git, the registry records the deployed `REVISION` as the code version, and an `-uncommitted` revision as dirty.
+
+**Audit findings that shaped this:**
+- **Repeated experiment rows:** they were legitimate, not duplicate writes. One validation writes a summary plus one row per run: 4 walk-forward folds, the full development period, 4 validation cost scenarios, and 8–10 sensitivity runs. That is 19–20 rows each, 58 in total including the 2-row holdout. They are now grouped into 4 experiments with readable names; ids stay in the detail view.
+- **MLH-1 identity:** a separately approved MarketLab hypothesis (2026-12-22, "MLH-1 v0.1 rules approved"). It is not EDGE v2.1 and is not presented as it. EDGE v2.1 now appears in the library as "not available: rules could not be recovered", with no rules.
+- **Strategy rules page:** it only ever showed MLH-1's rules; now each strategy shows its own document.
+- **File names without an extension:** MT5 wrote the owner's real export with no extension, and the old upload check refused such names. They are now accepted, and real extensions other than .csv/.txt are still refused. The test that expected refusal was changed to match.
+
+**Single user:** there is one password and no user accounts. "Files belonging to other accounts" therefore doesn't apply yet. Uploaded files are not served back by URL, and error messages hide server folder names.
+
+**Alternatives considered:** a framework migration (rejected: no demonstrated need); keeping the server read-only with publishing from the Mac (rejected: the owner wants to work online, and two writable copies of one append-only registry would diverge).
+
+**Impact:** The local copy is now for development. Research done in the browser stays on the server. The final holdout remains a command-line step.

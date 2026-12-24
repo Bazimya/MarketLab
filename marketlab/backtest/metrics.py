@@ -149,3 +149,24 @@ def compute_metrics(
     else:
         m["by_session"] = "no sessions configured in config/sessions.yaml"
     return m
+
+
+def equity_and_drawdown(trades: pd.DataFrame, starting_balance: float) -> pd.DataFrame:
+    """Closed-trade balance and drawdown after each trade, for charts.
+
+    One row for the start (at the first entry time) and one per closed trade (at its exit time):
+    balance, running peak, drawdown in money (peak - balance, never negative) and in percent of the peak, and the return
+    since the start in percent of the starting balance.
+    Same definition as max_drawdown in compute_metrics, so the chart and the headline number agree.
+    """
+    columns = ["time", "balance", "peak", "drawdown", "drawdown_percent", "return_percent"]
+    if trades.empty:
+        return pd.DataFrame(columns=columns)
+    times = [trades["entry_time"].iloc[0]] + list(trades["exit_time"])
+    balances = np.concatenate([[float(starting_balance)], trades["balance_after"].to_numpy(float)])
+    peaks = np.maximum.accumulate(balances)
+    drawdown = peaks - balances
+    percent = np.where(peaks > 0, drawdown / np.where(peaks > 0, peaks, 1) * 100, np.nan)
+    returns = (balances - float(starting_balance)) / float(starting_balance) * 100
+    return pd.DataFrame({"time": times, "balance": balances, "peak": peaks, "drawdown": drawdown,
+                         "drawdown_percent": percent, "return_percent": returns})[columns]

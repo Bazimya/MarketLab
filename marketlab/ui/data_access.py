@@ -110,9 +110,13 @@ def list_datasets(paths: Paths) -> pd.DataFrame:
             "incomplete_candles": details.get("incomplete_candles"),
             "format_verified": m.get("source", {}).get("format_verified"),
             "processed_at": m.get("processed_at"),
+            "source_file": Path(m.get("source", {}).get("raw_file", "")).name or None,
+            "server_clock": m.get("timezone", {}).get("server_clock"),
+            "has_file": (paths.data_root / m["result"]["path"]).exists() if m.get("result") else False,
         })
     return pd.DataFrame(rows, columns=["dataset_id", "kind", "instrument", "timeframe", "rows", "rows_with_errors",
-                                       "incomplete_candles", "format_verified", "processed_at"])
+                                       "incomplete_candles", "format_verified", "processed_at", "source_file",
+                                       "server_clock", "has_file"])
 
 
 def dataset_manifest(paths: Paths, dataset_id: str) -> dict[str, Any]:
@@ -234,6 +238,99 @@ def read_text_file(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def strategy_rules_markdown() -> str:
-    path = PROJECT_ROOT / "docs" / "STRATEGY_RULES.md"
-    return path.read_text(encoding="utf-8") if path.exists() else "docs/STRATEGY_RULES.md not found."
+def strategy_rules_markdown(doc: str = "docs/STRATEGY_RULES.md") -> str:
+    path = PROJECT_ROOT / doc
+    if path.parent.resolve() != (PROJECT_ROOT / "docs").resolve() or path.suffix != ".md":
+        return "Only documents in the docs folder can be shown."
+    return path.read_text(encoding="utf-8") if path.exists() else f"{doc} not found."
+
+
+def import_history(paths: Paths) -> list[dict[str, Any]]:
+    from marketlab.data.importer import read_history
+
+    return read_history(paths.data_root)
+
+
+def clean_message(text: str, paths: Paths) -> str:
+    """An error message without the server's folder names."""
+    for folder, label in ((paths.data_root, "data folder"), (paths.report_dir, "reports folder"),
+                          (paths.db_path.parent, "database folder"), (paths.config_dir, "settings folder"),
+                          (PROJECT_ROOT, "app folder")):
+        for variant in {str(Path(folder).resolve()), str(folder)}:
+            text = text.replace(variant + os.sep, "").replace(variant, label)
+    return text
+
+
+# --- settings, grouped for people ----------------------------------------------------------------------
+
+
+_SOURCE = {"broker_specification": "Broker specification", "user_assumption": "Your assumption",
+           "stress_test": "Stress-test assumption", "actual_historical": "Actual historical data", None: "—"}
+
+
+def settings_sections(paths: Paths) -> list[dict[str, Any]]:
+    """The configuration as sections of rows: setting, value, type (Required / Optional / Assumption), source."""
+    config = load_config(paths.config_dir)
+    research, sessions = config.research, config.sessions
+    acc, crit, periods = research.account, research.acceptance_criteria, research.periods
+
+    def value(v: Any, unit: str = "") -> str:
+        return "not set" if v is None else f"{v}{unit}"
+
+    def period(p: Any) -> str:
+        return f"{p.start} to {p.end}" if p.is_set() else "not set"
+
+    sections: list[dict[str, Any]] = [
+        {"title": "Account and risk", "about": "The simulated account every test starts from.", "rows": [
+            ("Account currency", value(acc.currency), "Required", "Your choice"),
+            ("Starting balance", value(acc.starting_balance), "Required", "Your choice"),
+            ("Risk per trade", value(acc.risk_per_trade_percent, "%"), "Required", "Your choice"),
+        ]},
+        {"title": "Research periods", "about": "Fixed before testing. The final holdout is reserved for one last test.",
+         "rows": [
+            ("Development period", period(periods.development), "Required", "Fixed 2026-12-23"),
+            ("Validation period", period(periods.validation), "Required", "Fixed 2026-12-23"),
+            ("Final holdout", period(periods.holdout), "Required", "Protected in code"),
+         ]},
+        {"title": "Pass/fail rules", "about": f"Status: {crit.status}"
+                                              + (f" on {crit.fixed_on}" if getattr(crit, "fixed_on", None) else "")
+                                              + ". Never changed after seeing results; any change "
+                                              "is recorded permanently.", "rows": [
+            (k.replace("_", " ").capitalize(), "not used" if v is None else str(v),
+             "Optional" if v is None else "Required", "Fixed before testing")
+            for k, v in crit.model_dump(mode="json").items() if k not in {"status", "fixed_on"}
+        ]},
+    ]
+    for symbol, spec in config.instruments.instruments.items():
+        sections.append({"title": f"Instrument: {symbol}", "about": f"Broker: {spec.broker.name or 'not set'}. "
+                         f"Verification: {spec.verification_status}.", "rows": [
+            ("Contract size", value(spec.contract_size), "Required", "Broker specification"),
+            ("Tick size", value(spec.tick_size), "Required", "Broker specification"),
+            ("Tick value", value(spec.tick_value), "Required", "Broker specification"),
+            ("Price digits", value(spec.price_precision), "Required", "Broker specification"),
+            ("Lots (min / max / step)", f"{value(spec.min_lot)} / {value(spec.max_lot)} / {value(spec.volume_step)}",
+             "Required", "Broker specification"),
+        ]})
+        sections.append({"title": f"Trading costs: {symbol}", "about": "Every headline result includes these. Unknown "
+                         "costs are never treated as zero.", "rows": [
+            ("Spread", f"{spec.spread.model}: {value(spec.spread.fixed_points)} points",
+             "Assumption" if spec.spread.source_category != "actual_historical" else "Required",
+             _SOURCE.get(spec.spread.source_category, spec.spread.source_category)),
+            ("Slippage", f"{value(spec.slippage.points)} points per market fill", "Assumption",
+             _SOURCE.get(spec.slippage.source_category, spec.slippage.source_category)),
+            ("Commission", f"{spec.commission.type}" + (f": {spec.commission.amount} {spec.commission.currency}"
+                                                        if spec.commission.amount else ""),
+             "Assumption" if spec.commission.source_category == "user_assumption" else "Required",
+             _SOURCE.get(spec.commission.source_category, spec.commission.source_category)),
+            ("Swap (long / short)", f"{value(spec.swap.long)} / {value(spec.swap.short)} {spec.swap.method or ''}"
+             + (" (swap-free account)" if spec.swap.is_swap_free() else ""), "Required",
+             _SOURCE.get(spec.swap.source_category, spec.swap.source_category)),
+        ]})
+    sections.append({"title": "Time and sessions", "about": "All prices are stored in UTC; this is how broker time is "
+                     "converted.", "rows": [
+        ("Broker server timezone", value(sessions.broker_server_timezone), "Required",
+         (sessions.broker_timezone_source or "—").split(". ")[0]),
+        *((f"Session: {name}", f"{w.start}–{w.end} {w.timezone}", "Optional", "Your choice")
+          for name, w in sessions.sessions.items()),
+    ]})
+    return sections

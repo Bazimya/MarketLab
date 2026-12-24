@@ -278,7 +278,7 @@ class _Runner:
                 settings=self.settings, periods=self.ctx.config.research.periods, registry=self.ctx.registry,
                 report_dir=self.report_dir, sessions=self.ctx.config.sessions,
                 min_trades=self.ctx.config.research.acceptance_criteria.min_trades,
-                data_info=self.ctx.data_info, notes=f"M5 {label} (validation summary {self.summary_id})",
+                data_info={**self.ctx.data_info, "evaluated_window": record["window"]}, notes=f"M5 {label} (validation summary {self.summary_id})",
                 holdout_grant=self.grant,
             )
         except Exception as exc:  # recorded and reported, never hidden

@@ -4,18 +4,17 @@ Nothing is calculated here. These functions only:
   - save an uploaded file to a temporary folder and hand it to the raw-data importer
     (which copies it into data/raw/, read-only, and never replaces an existing file);
   - run the existing data check and data processing;
-  - run a validation through marketlab.research.jobs (the same path as `python -m marketlab validate`).
+  - run the guided import (marketlab.data.importer);
+  - run a validation or a single backtest through marketlab.research.jobs (the same code as the command line).
 
 The final holdout is NOT available here on purpose: it stays a deliberate command-line step.
 
-Actions can be switched off with MARKETLAB_UI_ACTIONS=off (the online server does this, because it
-only shows results that were published to it).
+Actions can be switched off with MARKETLAB_UI_ACTIONS=off, for a copy that should only show results.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,11 +24,12 @@ from marketlab.config import load_config
 from marketlab.data.formats import TIMEFRAME_MINUTES, load_data_formats
 from marketlab.data.pipeline import process_raw_file, validate_raw_file
 from marketlab.data.raw_store import import_raw_file, raw_dir
-from marketlab.research.jobs import ValidationJob, run_dataset_validation
+from marketlab.data import importer
+from marketlab.research.jobs import BacktestJob, BacktestRequest, ValidationJob, run_dataset_validation, run_single_backtest
 from marketlab.ui.data_access import Paths
 
 TIMEFRAMES = list(TIMEFRAME_MINUTES)
-ALLOWED_SUFFIXES = {".csv", ".txt"}
+ALLOWED_SUFFIXES = importer.ALLOWED_SUFFIXES
 
 
 def actions_enabled() -> bool:
@@ -37,20 +37,12 @@ def actions_enabled() -> bool:
 
 
 def safe_file_name(name: str) -> str:
-    """Keep only the base name, with plain characters (no folders, no hidden files)."""
-    base = Path(name.replace("\\", "/")).name
-    stem, suffix = os.path.splitext(base)
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "export"
-    suffix = suffix.lower()
-    if suffix not in ALLOWED_SUFFIXES:
-        raise ValueError(f"only {', '.join(sorted(ALLOWED_SUFFIXES))} files exported from MT5 can be added")
-    return stem + suffix
+    """Keep only the base name, with plain characters (see marketlab.data.importer.safe_file_name)."""
+    return importer.safe_file_name(name)
 
 
 def guess_timeframe(name: str) -> Optional[str]:
-    """MT5 names exports like XAUUSD_M15_202401020000_202412312345.csv."""
-    match = re.search(r"(?:^|[_\-. ])(M1|M5|M15|M30|H1|H4|D1)(?=$|[_\-. ])", name.upper())
-    return match.group(1) if match else None
+    return importer.guess_timeframe(name)
 
 
 @dataclass
@@ -105,3 +97,20 @@ def open_folder(folder: Path) -> None:
     import subprocess
 
     subprocess.run(["open", str(folder)], check=False)
+
+
+def check_upload(content: bytes, fmt, timeframe: str, paths: Paths):
+    return importer.check(content, fmt, timeframe, load_data_formats(paths.config_dir))
+
+
+def import_upload(*, file_name: str, content: bytes, instrument: str, timeframe: str, server_timezone: str, fmt,
+                  paths: Paths) -> importer.ImportOutcome:
+    config = load_config(paths.config_dir)
+    return importer.run_import(file_name=file_name, content=content, instrument=instrument, timeframe=timeframe,
+                               server_timezone=server_timezone, fmt=fmt, formats=load_data_formats(paths.config_dir),
+                               sessions=config.sessions, data_root=paths.data_root)
+
+
+def run_backtest(request: BacktestRequest, paths: Paths) -> BacktestJob:
+    return run_single_backtest(request, config=load_config(paths.config_dir), data_root=paths.data_root,
+                               db_path=paths.db_path, report_dir=paths.report_dir)

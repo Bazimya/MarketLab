@@ -137,17 +137,25 @@ It is recorded permanently. If the strategy is changed after seeing the holdout,
 
 Datasets resampled inside MarketLab (for example M15 built from M1) aren't accepted yet. Export M15 directly from MT5.
 
-## Dashboard (web interface)
+## The MarketLab application (web interface)
 
-A private, read-only view of everything MarketLab has recorded:
-- status and readiness;
-- datasets and data-quality flags;
-- every experiment;
-- validation verdicts with each criterion check;
-- equity curves and reports;
-- the strategy rules and the holdout log.
+A private, password-protected research application. Everything it shows comes from stored records;
+every button calls the same tested engine code as the commands above.
 
-It shows results; it doesn't run research. Research is still run with the commands above.
+| Page | What you do there |
+|---|---|
+| Dashboard | See datasets, strategies, experiments, the latest verdicts, data-quality warnings and readiness |
+| Datasets | Search and open datasets: date coverage, candle count, quality report, price charts, suitability per strategy |
+| Import data | Upload an export, choose instrument, bar size and server timezone, match the columns, preview, check, import. Every attempt is listed in the import history |
+| Strategies | The strategy library: plain-English rules, parameters, research so far. EDGE v2.1 is listed as not available (rules unrecovered) |
+| Backtest | Guided single backtest: strategy, dataset, period, capital, risk, harsher-only costs, review, run |
+| Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
+| Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |
+| Experiments | Every experiment with a readable name, filters, details and side-by-side comparison |
+| Settings | Settings grouped by topic, each marked required, optional or assumption |
+| Holdout log | Every opening or retirement of the final holdout |
+
+The final holdout is not available in the application; it stays a deliberate command-line step.
 
 ```bash
 .venv/bin/python -m marketlab ui-password   # once: choose a password (12+ characters); only a hash is saved, in .env
@@ -158,11 +166,11 @@ Without a password set, it stays locked. After 5 wrong passwords it locks for a 
 
 ### Online (marketlab.kigalicoffeelab.online)
 
-The dashboard also runs on your VPS, behind the server's existing Caddy web server (HTTPS).
-- **Update the code there:** `deploy/deploy_dashboard.sh root@SERVER_IP`
-- **Send new results:** `deploy/publish_results.sh root@SERVER_IP`. This sends config, the database, reports and dataset records; market data stays on your Mac.
+The application runs on your VPS behind the server's existing Caddy web server (HTTPS). **The server is the main workspace:** imports, backtests and validations run there. What they write is kept in `/var/lib/marketlab` (data, experiment database, reports, import history). That folder survives restarts and redeploys.
+- **Update the code there:** `deploy/deploy_dashboard.sh root@SERVER_IP`. Code and `config/` come from the commit; the research state is never touched.
+- **One-time move of research done on the Mac:** `deploy/seed_server_state.sh root@SERVER_IP`. It refuses if the server already has a database, so online work can't be overwritten.
 
-Details are in `docs/DECISIONS.md`, "Dashboard deployment on the owner's VPS".
+Details are in `docs/DECISIONS.md`, "MarketLab becomes a usable application; the server is the main workspace".
 
 ## What you need to provide next
 

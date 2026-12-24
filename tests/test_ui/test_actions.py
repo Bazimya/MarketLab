@@ -21,12 +21,14 @@ from tests.test_ui.test_dashboard import APP, PASSWORD, _app, _sign_in
     ("../../etc/passwd.csv", "passwd.csv"),
     ("C:\\Users\\me\\gold export (1).CSV", "gold_export_1.csv"),
     (".hidden.txt", "hidden.txt"),
+    ("noextension", "noextension"),                                    # MT5 can write exports with no extension
+    ("XAUUSD.m_M15_202209200100_202612232045", "XAUUSD.m_M15_202209200100_202612232045"),
 ])
 def test_safe_file_name(name: str, expected: str) -> None:
     assert actions.safe_file_name(name) == expected
 
 
-@pytest.mark.parametrize("name", ["data.xlsx", "script.py", "noextension"])
+@pytest.mark.parametrize("name", ["data.xlsx", "script.py", "page.html"])
 def test_only_csv_or_txt_accepted(name: str) -> None:
     with pytest.raises(ValueError):
         actions.safe_file_name(name)
@@ -70,12 +72,12 @@ def test_run_button_records_a_validation_and_opens_it(monkeypatch, tmp_path: Pat
     paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
-    at.sidebar.radio[0].set_value("Run a test").run()
+    at.sidebar.radio[0].set_value("Validation").run()
     assert not at.exception and at.selectbox[0].value["name"] == "MLH-3"      # newest strategy by default
     at.selectbox[0].set_value(at.selectbox[0].options[0]).run()                # options are labels in AppTest
     assert at.selectbox[1].value == dataset_id
     at.checkbox[0].uncheck().run()                      # no parameter sensitivity: faster test
-    next(b for b in at.button if b.label == "Run the test").click().run()
+    next(b for b in at.button if b.label == "Run the validation").click().run()
     assert not at.exception, at.exception
     assert any("Verdict:" in m.value for m in at.markdown)
 
@@ -85,25 +87,65 @@ def test_run_button_records_a_validation_and_opens_it(monkeypatch, tmp_path: Pat
 
     next(b for b in at.button if b.label == "See the full result").click().run()
     assert at.sidebar.radio[0].value == "Results" and at.selectbox[0].value == summaries[0]["experiment_id"]
+    assert not at.exception and any("verdict: " in m.value for m in at.markdown)
 
 
-def test_run_page_blocks_until_settings_are_ready(monkeypatch, tmp_path: Path, unready_config_dir: Path) -> None:
+def test_backtest_wizard_runs_with_chosen_settings_and_opens_results(monkeypatch, tmp_path: Path,
+                                                                     ready_config_dir: Path) -> None:
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
+    _sign_in(at, PASSWORD)
+    at.sidebar.radio[0].set_value("Backtest").run()
+    assert not at.exception and at.selectbox(key="bt_dataset").value == dataset_id
+    at.number_input(key="bt_risk").set_value(0.0).run()                        # invalid: run is disabled
+    assert any("Fix these before running" in w.value for w in at.warning)
+    assert at.button(key="bt_run").disabled
+    at.number_input(key="bt_risk").set_value(0.5).run()
+    at.number_input(key="bt_capital").set_value(20000.0).run()
+    at.text_input(key="bt_name").input("half risk").run()
+    assert not at.button(key="bt_run").disabled
+    at.button(key="bt_run").click().run()
+    assert not at.exception, at.exception
+    [record] = da.list_experiments(paths)
+    assert record["notes"] == 'Backtest "half risk"' and record["verdict"] is None
+    settings = record["metrics"]["data_info"]["backtest_settings"]
+    assert settings["risk_per_trade_percent"] == 0.5 and settings["starting_balance"] == 20000.0
+    assert settings["evaluated_window"] == "2024-07-01..2024-09-30"            # the validation period preset
+    at.button(key="bt_results").click().run()
+    assert at.sidebar.radio[0].value == "Results" and at.selectbox[0].value == record["experiment_id"]
+    assert not at.exception
+
+
+def test_pages_block_until_settings_are_ready(monkeypatch, tmp_path: Path, unready_config_dir: Path) -> None:
     at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
                        unready_config_dir).run(), PASSWORD)
-    at.sidebar.radio[0].set_value("Run a test").run()
+    at.sidebar.radio[0].set_value("Validation").run()
     assert not at.exception and any("can't run until" in w.value for w in at.warning)
-    assert not any(b.label == "Run the test" for b in at.button)
+    assert not any(b.label == "Run the validation" for b in at.button)
     next(b for b in at.button if b.label == "Go to settings").click().run()
     assert at.sidebar.radio[0].value == "Settings"
 
 
-def test_actions_switched_off_online(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+def test_import_page_lists_history_and_waits_for_a_file(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    _ready_dataset(tmp_path, ready_config_dir)
+    from marketlab.data.importer import append_history
+
+    append_history(tmp_path / "data", {"at": "2026-12-24T09:00:00+00:00", "file_name": "x.csv", "status": "failed",
+                                       "message": "the file is empty"})
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Import data").run()
+    assert not at.exception and len(at.get("file_uploader")) == 1
+    assert at.dataframe[0].value["Result"].tolist() == ["failed"]
+
+
+def test_actions_switched_off(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
     _ready_dataset(tmp_path, ready_config_dir)
     monkeypatch.setenv("MARKETLAB_UI_ACTIONS", "off")
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
-    for page in ("Add data", "Run a test"):
+    for page in ("Import data", "Backtest", "Validation"):
         at.sidebar.radio[0].set_value(page).run()
-        assert not at.exception and "online view only shows published results" in at.info[0].value
-        assert not any(b.label in {"Run the test", "Add and check this file"} for b in at.button)
+        assert not at.exception and "switched off" in at.info[0].value
+        assert not any(b.label in {"Run the validation", "Run the backtest", "Import this file"} for b in at.button)
     assert len(at.get("file_uploader")) == 0

@@ -5,7 +5,7 @@
 # Caddy container (host.docker.internal) but never directly from the internet.
 
 [Unit]
-Description=MarketLab dashboard (read-only research view)
+Description=MarketLab research application (Streamlit)
 After=network-online.target docker.service
 Wants=network-online.target
 
@@ -14,14 +14,20 @@ User=marketlab
 Group=marketlab
 WorkingDirectory=/opt/marketlab/app
 Environment=HOME=/var/lib/marketlab
-# Online it only shows published results: the add-data and run-a-test buttons are switched off.
-Environment=MARKETLAB_UI_ACTIONS=off
+# The server is the main workspace: imports, backtests and validations run here. Everything they write
+# (data, the experiment database, reports, the import history) lives in /var/lib/marketlab, which survives
+# restarts and redeploys. The code and the settings (config/) stay read-only in /opt/marketlab/app.
+Environment=MARKETLAB_DATA_ROOT=/var/lib/marketlab/data
+Environment=MARKETLAB_DB_PATH=/var/lib/marketlab/db/marketlab.sqlite
+Environment=MARKETLAB_REPORT_DIR=/var/lib/marketlab/reports
+Environment=MARKETLAB_UI_ACTIONS=on
 StateDirectory=marketlab
+StateDirectoryMode=0750
 ExecStart=/opt/marketlab/venv/bin/python -m streamlit run marketlab/ui/app.py --server.address 172.17.0.1 --server.port 8501 --server.headless true --server.fileWatcherType none
 Restart=on-failure
 RestartSec=5
 
-# Hardening: the dashboard only reads its files.
+# Hardening: the app can write only to its state folder.
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
