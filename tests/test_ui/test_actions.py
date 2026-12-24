@@ -423,3 +423,56 @@ def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path
     next(n for n in at.number_input if n.key == "prep_risk").set_value(0.0).run()
     assert any("above 0%" in m.value for m in at.markdown)
     assert next(b for b in at.button if b.key == "prep_save").disabled
+
+
+def test_my_trades_page_records_closes_and_corrects_a_trade(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    from datetime import date, time
+
+    _ready_dataset(tmp_path, ready_config_dir)
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(tmp_path / "live"))
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("My trades").run()
+    assert not at.exception, at.exception
+    assert any("No trades recorded yet" in m.value for m in at.markdown)
+
+    def widget(kind, key):
+        return next(w for w in getattr(at, kind) if w.key == key)
+
+    # A buy not from a ticket (the test broker clock is UTC, so MT5 time = UTC).
+    widget("selectbox", "open_none_strategy").set_value("MLH-2")
+    widget("date_input", "open_none_opened_date").set_value(date(2026, 12, 1))
+    widget("time_input", "open_none_opened_time").set_value(time(8, 2))
+    widget("number_input", "open_none_price").set_value(2000.41)
+    widget("number_input", "open_none_lots").set_value(0.20)
+    widget("number_input", "open_none_stop").set_value(1995.31)
+    widget("number_input", "open_none_target").set_value(2010.31)
+    widget("button", "open_save").click().run()
+    assert not at.exception, at.exception
+    assert any("Saved as trade 1" in s.value for s in at.success)
+
+    widget("date_input", "close_1_date").set_value(date(2026, 12, 1))
+    widget("time_input", "close_1_time").set_value(time(11, 0))
+    widget("number_input", "close_1_price").set_value(2010.31)
+    widget("selectbox", "close_1_reason").set_value("take profit")
+    widget("number_input", "close_1_profit").set_value(198.0)
+    widget("number_input", "close_1_commission").set_value(-1.4)
+    widget("button", "close_save").click().run()
+    assert not at.exception, at.exception
+    assert any("Trade 1 closed" in s.value for s in at.success)
+    row = at.dataframe[0].value.iloc[0]
+    # Net 198.00 - 1.40 = 196.60; risk (2000.41 - 1995.31) x 100 x 0.20 = 102.00; R = 1.93.
+    assert row["Strategy"] == "MLH-2" and row["Net (USD)"] == 196.6 and row["R"] == 1.93 and row["Corrections"] == 0
+    assert row["Opened (MT5)"] == "01 Dec 2026 08:02"
+
+    # A correction without a reason is refused; with one it is a new version.
+    widget("radio", "fix_part").set_value("Closing").run()
+    widget("number_input", "fix_1_closed_profit").set_value(200.0)
+    widget("button", "fix_close_save").click().run()
+    assert any("needs a reason" in e.value for e in at.error)
+    widget("text_input", "fix_1_creason").input("MT5 shows 200.00")
+    widget("button", "fix_close_save").click().run()
+    assert not at.exception, at.exception
+    assert any("Trade 1 corrected" in s.value for s in at.success)
+    row = at.dataframe[0].value.iloc[0]
+    assert row["Net (USD)"] == 198.6 and row["Corrections"] == 1

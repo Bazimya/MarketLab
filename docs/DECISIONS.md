@@ -1219,3 +1219,30 @@ How it works:
 - **Not checked:** margin and the broker's minimum stop distance. They are not in the configured specification, so they are not invented. The page tells the owner that MT5 shows both in its order window.
 
 **Tests:** 13 module tests with hand-calculated figures (for example, 10,000 USD at 1% with a buy at ask 2000.26 and stop 1995.31 gives 0.20 lots, −101.00 USD at the stop and +200.00 USD at the target), and a page test of the ticket, saving and refusal. 11 of 11 mutation checks were caught. One (sizing from the signal close instead of the live price) survived at first; a test where the price had moved now catches it.
+
+### Decision: Stage 8 — manual trade recording, append-only, each trade compared with its plan
+
+**Date:** 2026-12-24
+
+**Decision:** A new "My trades" page, backed by `marketlab/live/journal.py`. The owner types in the trades actually taken in MT5. MarketLab reads nothing from the broker and places no order. The MT5 script was not extended to read the account's trade history, because its header promises that it reads no account details.
+- **Records:** `trade_opens` records the side, open time, open price, volume, stop, target, the linked stage-7 ticket (if any), the MT5 position number and a note. `trade_closes` records the close time, close price, reason, and the profit, commission and swap MT5 shows. Both tables are append-only, and database triggers refuse any change or deletion. **A correction is a new version with a required reason.** The latest version counts, and every earlier version stays visible on the page.
+- **Times:** entered as MT5 shows them, on the broker's server clock (Europe/Athens), and stored in UTC. A time that falls in a daylight-saving gap, or happens twice, is refused rather than guessed.
+- **Refused:**
+  - a volume outside the broker's range or off the 0.01 step;
+  - a stop or target on the wrong side of the entry;
+  - an open or close in the future, or a close before the open;
+  - a missing price or reason;
+  - a ticket that does not exist, is already linked to another trade, is the other side, or was saved after the trade opened.
+- **Linking:** a trade linked to a ticket takes that ticket's strategy. A trade without a ticket can name an approved strategy or none.
+- **Per-trade review:** each trade is compared with its plan:
+  - the fill against the ticket's expected fill (in USD per ounce and in money);
+  - any volume, stop or target change;
+  - whether it opened inside the tested 15-minute window, and whether it was held past the time exit;
+  - the money at risk to the stop (also as % of the ticket's balance);
+  - MT5's profit checked against the typed prices (a typo shows up as a difference);
+  - the net result after commission and swap, and that result in R.
+
+  Totals across trades are stage 9.
+- **The holdout:** these are the owner's own account records, which the owner sees in MT5 anyway. Showing each trade back adds no new look at the holdout. A scoreboard across trades, which would amount to judging the live period piecemeal, is left to stage 9 and its own decision.
+
+**Tests:** 15 module tests with hand-calculated figures (for example, a buy filled 0.10 worse than its ticket at 0.20 lots costs 2.00 USD, risk is 102.00 USD = 1.02% of 10,000, and a net of 196.60 USD is 1.93 R), and a page test that records, closes and corrects a trade. 14 of 14 mutation checks were caught. One (the sell-side direction of "fill worse than planned") survived at first; a sell case now catches it. The page test also found that forms stayed out of date after a save. The page now redraws itself after every save.
