@@ -18,7 +18,7 @@ from marketlab.config import MarketLabConfig, Period, config_hash
 from marketlab.instruments.costs import CostModel, CostScenario
 from marketlab.instruments.model import InstrumentModel
 from marketlab.research.datasets import ResearchDataset, ResearchDatasetError, load_research_dataset
-from marketlab.research import experimental
+from marketlab.research import experimental, out_of_sample
 from marketlab.research.registry import ExperimentRegistry
 from marketlab.research.validation import (
     ValidationContext,
@@ -91,6 +91,36 @@ def run_dataset_validation(
             registry.record_version_event(version_id, "validated", f"verdict {outcome.verdict}",
                                           experiment_id=outcome.summary_experiment_id)
     return ValidationJob(dataset, outcome)
+
+
+def run_dataset_out_of_sample_check(
+    dataset_ref: str,
+    *,
+    config: MarketLabConfig,
+    data_root: Path,
+    db_path: Path,
+    report_dir: Path,
+    strategy_name: str,
+    check_name: Optional[str] = None,
+) -> ValidationJob:
+    """Run the fixed out-of-sample plan (config/research.yaml) for one approved strategy."""
+    if strategy_name not in APPROVED_STRATEGIES:
+        raise ValueError(f"'{strategy_name}' is not an approved strategy")
+    module = APPROVED_STRATEGIES[strategy_name]
+    check = out_of_sample.find_check(config.research.out_of_sample_checks, check_name)
+    problems = readiness_problems(config)
+    if problems:  # checked before reading any data
+        raise ValidationNotReadyError("the out-of-sample check can't start:\n  - " + "\n  - ".join(problems))
+    dataset = load_research_dataset(dataset_ref, data_root)
+    if dataset.timeframe != module.TIMEFRAME:
+        raise ResearchDatasetError(
+            f"{module.NAME} needs {module.TIMEFRAME} bars; dataset '{dataset.dataset_id}' is {dataset.timeframe}")
+    ctx = ValidationContext(
+        bars=dataset.bars, timeframe=dataset.timeframe, dataset_id=dataset.dataset_id, dataset_hash=dataset.sha256,
+        config=config, registry=ExperimentRegistry(db_path), report_dir=report_dir,
+        symbol=dataset.instrument, data_info=dataset.data_info,
+    )
+    return ValidationJob(dataset, out_of_sample.run_out_of_sample_check(check, module.strategy_under_test(), ctx))
 
 
 # ---------------------------------------------------------------------------------------------------------

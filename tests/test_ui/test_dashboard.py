@@ -165,3 +165,37 @@ def test_dashboard_database_connection_is_read_only(tmp_path: Path) -> None:
     with pytest.raises(sqlite3.OperationalError, match="readonly"):
         da._query(paths, "INSERT INTO holdout_events (occurred_at, event_type, holdout_start, holdout_end, reason) "
                          "VALUES ('x', 'accessed', 'a', 'b', 'c')")
+
+
+def test_out_of_sample_check_from_the_command_line_shows_on_the_dashboard(monkeypatch, tmp_path: Path,
+                                                                          ready_config_dir: Path, capsys) -> None:
+    from tests.conftest import edit_yaml
+
+    base = _base_args(tmp_path, ready_config_dir)
+    _write_mt5_export(tmp_path / "XAUUSD_M15.csv", "15min", "2024-01-01", "2024-12-31 23:45")
+    dataset_id = _import_and_process(tmp_path, base, "XAUUSD_M15.csv", "M15")
+
+    def plan(d):  # TEST-ONLY plan: evaluated days before the development period, as the real plan requires
+        d["periods"]["development"] = {"start": "2024-04-01", "end": "2024-07-31"}
+        d["periods"]["validation"] = {"start": "2024-08-01", "end": "2024-09-30"}
+        d["out_of_sample_checks"] = [{
+            "name": "test plan", "status": "fixed", "fixed_on": "2026-12-24", "approved_by": "unit test",
+            "dataset_id": dataset_id, "evaluate": {"start": "2024-02-01", "end": "2024-03-31"},
+            "warmup_from": "2024-01-15", "strategies": ["MLH-1 v0.1"]}]
+    edit_yaml(ready_config_dir / "research.yaml", plan)
+    reports = ["--report-dir", str(tmp_path / "reports")]
+    capsys.readouterr()
+    assert main(base + ["oos-check", dataset_id, "--strategy", "MLH-1", *reports]) == 0
+    printed = capsys.readouterr().out
+    assert "VERDICT: " in printed and "spread x2.0" in printed
+    assert main(base + ["oos-check", dataset_id, "--strategy", "MLH-2", *reports]) == 2   # not in the plan
+    assert main(base + ["oos-check", dataset_id, "--strategy", "MLH-1", *reports]) == 2   # never re-run
+
+    at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
+    _sign_in(at, PASSWORD)
+    at.sidebar.radio[0].set_value("Results").run()
+    assert not at.exception and len(at.selectbox[0].options) == 1
+    assert any("Out-of-sample check verdict: " in m.value for m in at.markdown)
+    assert any(m.value.startswith("**Costs:**") for m in at.markdown)      # cost levels shown in the detail tab
+    at.sidebar.radio[0].set_value("Experiments").run()
+    assert not at.exception and set(at.dataframe[0].value["Kind"]) == {"Out-of-sample check"}

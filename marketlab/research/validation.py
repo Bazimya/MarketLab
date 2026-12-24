@@ -446,6 +446,13 @@ WEAKNESSES = [
 ]
 
 
+OUT_OF_SAMPLE_WEAKNESSES = [
+    "One older period only: it does not cover every market condition, and gold in 2020-2022 may differ from today.",
+    "The data was unseen by MarketLab's research, but the strategies use general trading ideas that people formed "
+    "over many years, possibly including this period.",
+]
+
+
 def _fmt(value: Any) -> str:
     if value is None:
         return "n/a"
@@ -454,12 +461,15 @@ def _fmt(value: Any) -> str:
     return str(value)
 
 
-def _write_reports(ctx, summary_id, strategy, verdict, checks, reasons, runs, summary, ci, holdout: bool) -> tuple[Path, Path]:
+def _write_reports(ctx, summary_id, strategy, verdict, checks, reasons, runs, summary, ci, holdout: bool,
+                   out_of_sample=None) -> tuple[Path, Path]:
     research = ctx.config.research
+    title = ('FINAL HOLDOUT EVALUATION' if holdout else 'OUT-OF-SAMPLE CHECK' if out_of_sample is not None
+             else 'VALIDATION REPORT')
     spec = ctx.config.instruments.instruments[ctx.symbol]
     lines = [
         "=" * 78,
-        f"MARKETLAB {'FINAL HOLDOUT EVALUATION' if holdout else 'VALIDATION REPORT'}  -  VERDICT: {verdict}",
+        f"MARKETLAB {title}  -  VERDICT: {verdict}",
         "=" * 78,
         f"Strategy tested:   {strategy.name} v{strategy.version}  (approved by owner: {strategy.approved})",
         f"Parameters:        {dict(strategy.params)}",
@@ -473,6 +483,11 @@ def _write_reports(ctx, summary_id, strategy, verdict, checks, reasons, runs, su
         f"validation {research.periods.validation.start}..{research.periods.validation.end}, "
         f"holdout {research.periods.holdout.start}..{research.periods.holdout.end} "
         f"({'USED in this evaluation' if holdout else 'NOT accessed'})",
+        *([f"Out-of-sample:     plan '{out_of_sample.name}' (fixed {out_of_sample.fixed_on}, {out_of_sample.approved_by}); "
+           f"evaluated {out_of_sample.evaluate.start}..{out_of_sample.evaluate.end}, warm-up bars from "
+           f"{out_of_sample.warmup_from} (server time). Before the development period: never used to build or "
+           "validate any strategy.",
+           f"Plan note:         {' '.join(out_of_sample.note.split())}"] if out_of_sample is not None else []),
         f"Account:           {research.account.starting_balance} {research.account.currency}, "
         f"risk {research.account.risk_per_trade_percent}% per trade",
         f"Instrument specs:  verification_status={spec.verification_status}, source={spec.specification_source}",
@@ -498,16 +513,18 @@ def _write_reports(ctx, summary_id, strategy, verdict, checks, reasons, runs, su
         lines.append(f"  {r['label'][:42]:42} {m.get('trades', 0):>6} {_fmt(m.get('net_profit')):>12} "
                      f"{_fmt(m.get('profit_factor')):>8} {_fmt(m.get('expectancy_r')):>8} {_fmt(m.get('max_drawdown_percent')):>8}"
                      + (f"   ERROR: {r['error']}" if r.get("error") else ""))
-    if not holdout:
+    if not holdout and out_of_sample is None:
         lines += ["", f"Walk-forward stability: {summary['walk_forward_positive_folds']} of {summary['walk_forward_folds']} "
                       "folds had positive expectancy.",
                   "Parameter sensitivity: " + ("reported above; values were NOT chosen by performance."
                                                if any(r["group"] == "parameter_sensitivity" for r in runs) else "not run (no parameter grid given).")]
-    lines += ["", "WEAKNESSES AND LIMITATIONS", *[f"  - {w}" for w in WEAKNESSES], ""]
+    weaknesses = WEAKNESSES if out_of_sample is None else [
+        w for w in WEAKNESSES if not w.startswith("Walk-forward")] + OUT_OF_SAMPLE_WEAKNESSES
+    lines += ["", "WEAKNESSES AND LIMITATIONS", *[f"  - {w}" for w in weaknesses], ""]
     text = "\n".join(lines)
 
     ctx.report_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"{'final_holdout' if holdout else 'validation'}_{summary_id}"
+    stem = f"{'final_holdout' if holdout else 'out_of_sample' if out_of_sample is not None else 'validation'}_{summary_id}"
     text_path = ctx.report_dir / f"{stem}.txt"
     html_path = ctx.report_dir / f"{stem}.html"
     text_path.write_text(text, encoding="utf-8")

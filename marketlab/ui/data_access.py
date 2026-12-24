@@ -239,7 +239,8 @@ def find_reports(paths: Paths, experiment_id: str) -> dict[str, Optional[Path]]:
     found: dict[str, Optional[Path]] = {"html": None, "text": None, "trades": None}
     if not paths.report_dir.exists():
         return found
-    stems = {experiment_id, f"validation_{experiment_id}", f"final_holdout_{experiment_id}"}
+    stems = {experiment_id, f"validation_{experiment_id}", f"final_holdout_{experiment_id}",
+             f"out_of_sample_{experiment_id}"}
     for path in paths.report_dir.rglob(f"*{experiment_id}*"):
         if not path.is_file():
             continue

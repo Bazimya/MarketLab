@@ -135,6 +135,18 @@ It refuses to start while anything is missing. `status` shows what ("M5 validati
 
 It is recorded permanently. If the strategy is changed after seeing the holdout, that holdout is used up and a new one is needed.
 
+**Out-of-sample check.** A plan fixed in advance in `config/research.yaml` (`out_of_sample_checks`) tests the
+approved strategies, unchanged, on older days that no strategy was built or validated on:
+
+```bash
+.venv/bin/python -m marketlab oos-check <dataset id the plan names> --strategy MLH-2
+```
+
+It runs the plan's evaluated days at each cost level in the plan and judges the base-cost run against the same
+fixed criteria. Every run is recorded and shown as "Out-of-sample check" on the Results and Experiments pages.
+It refuses a dataset, strategy or version the plan doesn't name, and a second run of a finished check. It never
+touches the final holdout. A PASS is extra evidence only; a FAIL counts against the strategy.
+
 Datasets resampled inside MarketLab (for example M15 built from M1) aren't accepted yet. Export M15 directly from MT5.
 
 ## The MarketLab application (web interface)

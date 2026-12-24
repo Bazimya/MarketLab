@@ -1332,3 +1332,40 @@ The options rejected were "show everything now" (record the holdout as looked at
 - whose warm-up starts after its evaluated days.
 
 Each guard has a test, and all were mutation-checked. The runner that executes the check is the next step.
+
+### Decision: 2020–2022 out-of-sample check run: all three strategies FAIL
+
+**Date:** 2026-12-24
+
+**Decision:** The runner was built and the fixed plan was run once on the server, as approved ("build the runner and run the check"). Nothing in the plan, the strategies or the criteria was changed.
+
+**Results** (evaluated 4 May 2020 – 18 Sep 2022; 10,000 USD, 1% risk; base costs = spread 26 points + 5 points slippage):
+
+| Strategy | Verdict | Trades | Profit factor | Expectancy (R) | 95% range (R) | Max drawdown | Net (USD) |
+|---|---|---|---|---|---|---|---|
+| MLH-1 v0.1 | **FAIL** | 522 | 0.83 | −0.085 | −0.181 .. +0.006 | 42.6% | −3,707 |
+| MLH-2 v0.1 | **FAIL** | 615 | 0.93 | −0.013 | −0.052 .. +0.027 | 11.6% | −665 |
+| MLH-3 v0.1 | **FAIL** | 301 | 0.88 | −0.063 | −0.194 .. +0.067 | 27.5% | −1,932 |
+
+Higher spread made every strategy worse (at ×2: MLH-1 PF 0.78, MLH-2 PF 0.88, MLH-3 PF 0.79). Summary experiments: MLH-1 `0525565cc70844ddab2e9c16b73ff7b3`, MLH-2 `d5d6e88d01fc40df86bc11bf29cde4ce`, MLH-3 `f993f7020dc440c39455ee6b8e5e985b`. Reports are in the server's report folder as `out_of_sample_<id>.txt`.
+
+**What it means:**
+- As fixed in advance, a FAIL counts against the strategy.
+- **MLH-2**, the only strategy that passed validation (weakly), lost money on these older days. Its profit factor is well short of 1.2, and its expectancy is slightly negative. The 95% range includes zero, so the result does not prove a negative edge. It does mean the positive validation result did not repeat on 2.4 years of unseen data.
+- MLH-1 and MLH-3 failed here as they failed or were inconclusive in validation.
+- The plan's base spread (26 points) is harsher than the period's typical 15–18 points. The cost runs show costs move these results only a little compared with the gap to the criteria, so cheaper spreads would not change the verdicts.
+- No strategy is changed because of this result. The live forward test (the holdout, to 30 Jun 2027) still runs as planned. The live pages still label MLH-2's standing from validation and the holdout. This check is extra evidence, shown separately on the Results page.
+
+**Built:**
+- `marketlab/research/out_of_sample.py`: refuses a plan that isn't fixed, a dataset other than the one named, a strategy or version not in the plan, an unapproved or experimental version, unready settings, and a second run of a finished check. It uses bars only from the plan's warm-up date (server time). It runs each cost level in the plan on the evaluated days and judges the base-cost run with the existing `check_criteria`.
+- The `oos-check` command.
+- The "Out-of-sample check" kind on the Results and Experiments pages, including a cost table.
+- Reports named `out_of_sample_<id>`, without the walk-forward lines and with this check's own limitations.
+
+**Tests:**
+- 15 new tests: 14 for the runner, its refusals, the report and the catalog, plus 1 dashboard test from the command line to the pages.
+- 14 mutations were caught, and a no-op control survived as it should. Two survived at first and showed real test gaps: a warm-up test that could never reach the warm-up date, and a "never re-run" guard that was never tested on a second strategy. Both now have tests.
+- The dataset match inside the "never re-run" guard stays as a backstop. It can't be reached, because the plan pins one dataset.
+- The full suite passed (483 tests). The second-strategy test was added after that run, and it passes together with the runner and config tests.
+- The code was deployed as revision 64379fa-uncommitted, so the experiment records carry that revision.
+

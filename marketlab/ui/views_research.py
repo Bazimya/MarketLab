@@ -420,6 +420,12 @@ def _validation_detail(group: catalog.ExperimentGroup, summary: dict[str, Any]) 
     if ci and ci[0] is not None:
         st.markdown(f"**Uncertainty:** the 95% range for expectancy is {ci[0]:.3f} to {ci[1]:.3f} R per trade "
                     "(bootstrap; assumes trades are independent).")
+    if summary.get("cost_sensitivity"):
+        st.markdown("**Costs:** the same evaluated days at each cost level in the plan")
+        st.dataframe(pd.DataFrame([{"Spread": f"x{r['spread_multiplier']}", "Trades": r["trades"],
+                                    "Net profit": r["net_profit"], "Profit factor": r["profit_factor"],
+                                    "Expectancy (R)": r["expectancy_r"], "Max drawdown %": r["max_drawdown_percent"]}
+                                   for r in summary["cost_sensitivity"]]), hide_index=True, width="stretch")
     if "walk_forward_folds" in summary:
         st.markdown(f"**Stability:** {summary['walk_forward_positive_folds']} of {summary['walk_forward_folds']} "
                     "development windows had positive expectancy.")
@@ -463,7 +469,8 @@ def page_experiments(paths: da.Paths) -> None:
     f1, f2, f3, f4 = st.columns([2, 1, 1, 1])
     query = f1.text_input("Search", placeholder="name, strategy or dataset", key="exp_query")
     strategy = f2.selectbox("Strategy", ["All"] + sorted({g.strategy for g in groups}), key="exp_strategy")
-    kind = f3.selectbox("Kind", ["All", catalog.KIND_VALIDATION, catalog.KIND_HOLDOUT, catalog.KIND_BACKTEST],
+    kind = f3.selectbox("Kind", ["All", catalog.KIND_VALIDATION, catalog.KIND_HOLDOUT, catalog.KIND_OUT_OF_SAMPLE,
+                                  catalog.KIND_BACKTEST],
                         key="exp_kind")
     verdict = f4.selectbox("Verdict", ["All", "PASS", "FAIL", "INCONCLUSIVE", "INVALID", "No verdict"], key="exp_verdict")
     shown = [g for g in groups

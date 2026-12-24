@@ -12,6 +12,9 @@ validate DATASET       Run M5 validation of an approved strategy (default MLH-1)
                        dataset and print the verdict. Never touches the final holdout.
 validate DATASET --final-holdout --confirm "<sentence>" --reason "<why>"
                        The one-time final evaluation on the holdout. Recorded permanently.
+oos-check DATASET --strategy NAME
+                       Run the fixed out-of-sample plan in config/research.yaml for one approved
+                       strategy (once per strategy and dataset). Never touches the final holdout.
 ui-password            Set the dashboard password (stores only a hash, in .env).
 ui                     Start the dashboard on this computer (http://127.0.0.1:8501).
 
@@ -39,7 +42,7 @@ from marketlab.logging_setup import DEFAULT_LOG_DIR, setup_logging
 from marketlab.research.registry import DEFAULT_DB_PATH, ExperimentRegistry, git_state
 from marketlab.research.datasets import ResearchDatasetError
 from marketlab.research.holdout import HoldoutAccessError, HoldoutNotConfiguredError
-from marketlab.research.jobs import run_dataset_validation
+from marketlab.research.jobs import run_dataset_out_of_sample_check, run_dataset_validation
 from marketlab.research.validation import ValidationNotReadyError, readiness_problems
 from marketlab.strategies import APPROVED_STRATEGIES
 
@@ -125,6 +128,12 @@ def _build_parser() -> argparse.ArgumentParser:
     val.add_argument("--confirm", default="", help="exact confirmation sentence for --final-holdout")
     val.add_argument("--reason", default="", help="why the final holdout is being opened now")
     val.add_argument("--version-id", default="", help="validate a recorded experimental version, e.g. 'MLH-2 v0.1-x1'")
+
+    oos = commands.add_parser("oos-check", help="run the fixed out-of-sample plan for one approved strategy")
+    oos.add_argument("dataset", help="the dataset id the plan names")
+    oos.add_argument("--strategy", required=True, choices=sorted(APPROVED_STRATEGIES))
+    oos.add_argument("--check", default=None, help="the plan's name, when more than one is configured")
+    oos.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
 
     ver = commands.add_parser("version", help="experimental versions of approved strategies (decisions: dashboard only)")
     ver_commands = ver.add_subparsers(dest="version_command", required=True)
@@ -280,6 +289,29 @@ def _run_validate_command(args: argparse.Namespace, config: MarketLabConfig) -> 
     return 0
 
 
+def _run_oos_command(args: argparse.Namespace, config: MarketLabConfig) -> int:
+    job = run_dataset_out_of_sample_check(
+        args.dataset, config=config, data_root=args.data_root, db_path=args.db_path, report_dir=args.report_dir,
+        strategy_name=args.strategy, check_name=args.check)
+    outcome, summary = job.outcome, job.outcome.summary
+    print(f"Out-of-sample check '{summary['check']}': {args.strategy} on {job.dataset.dataset_id}, "
+          f"evaluated {summary['evaluated']}")
+    print(f"\nVERDICT: {outcome.verdict}")
+    for reason in outcome.reasons:
+        print(f"  - {reason}")
+    for check in outcome.checks:
+        print(f"  [{'pass' if check['passed'] else 'FAIL'}] {check['criterion']}: required {check['required']}, actual {check['actual']}")
+    ci = summary["expectancy_r_95ci"]
+    print(f"  95% range for expectancy (R): {ci[0]} .. {ci[1]}")
+    for row in summary["cost_sensitivity"]:
+        print(f"  spread x{row['spread_multiplier']}: {row['trades']} trades, net {row['net_profit']}, "
+              f"PF {row['profit_factor']}, expectancy {row['expectancy_r']} R, max DD {row['max_drawdown_percent']}%")
+    print(f"\nSummary experiment: {outcome.summary_experiment_id}")
+    print(f"Report: {outcome.text_report}")
+    print("A PASS is extra historical evidence only, not a guarantee of future profit. A FAIL counts against.")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     logger = setup_logging(args.log_dir)
@@ -295,6 +327,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _run_data_command(args, config, logger)
         elif args.command == "validate":
             return _run_validate_command(args, config)
+        elif args.command == "oos-check":
+            return _run_oos_command(args, config)
         elif args.command == "version":
             return _run_version_command(args)
         elif args.command == "opportunities-scan":

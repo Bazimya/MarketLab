@@ -22,6 +22,7 @@ from typing import Any, Optional
 KIND_VALIDATION = "Validation"
 KIND_HOLDOUT = "Final holdout"
 KIND_BACKTEST = "Backtest"
+KIND_OUT_OF_SAMPLE = "Out-of-sample check"
 
 HEADLINE_METRICS = ("trades", "net_profit", "profit_factor", "expectancy_r", "win_rate", "max_drawdown_percent")
 
@@ -43,6 +44,8 @@ def role(record: dict[str, Any]) -> str:
         return "Validation summary"
     if "final holdout evaluation" in low:
         return "Final holdout summary"
+    if low.startswith("out-of-sample check summary"):
+        return "Out-of-sample check summary"
     if low.startswith("backtest"):
         match = _QUOTED.match(notes)
         return f'Backtest "{match.group(1)}"' if match else "Backtest"
@@ -52,11 +55,14 @@ def role(record: dict[str, Any]) -> str:
         "development (full)": "Development period, full",
         "validation, base costs": "Validation period, base costs",
         "final holdout, base costs": "Final holdout period, base costs",
+        "out-of-sample, base costs": "Out-of-sample period, base costs",
     }
     if text in pretty:
         return pretty[text]
     if text.startswith("walk-forward fold"):
         return "Walk-forward " + text[len("walk-forward "):]
+    if text.startswith("out-of-sample, "):
+        return "Out-of-sample period, " + text[len("out-of-sample, "):]
     if text.startswith("validation, "):
         return "Validation period, " + text[len("validation, "):]
     if text.startswith("parameter "):
@@ -65,7 +71,8 @@ def role(record: dict[str, Any]) -> str:
 
 
 def is_headline_run(record: dict[str, Any]) -> bool:
-    return role(record) in {"Validation period, base costs", "Final holdout period, base costs"}
+    return role(record) in {"Validation period, base costs", "Final holdout period, base costs",
+                            "Out-of-sample period, base costs"}
 
 
 def is_comparison_only(record: dict[str, Any]) -> bool:
@@ -133,6 +140,8 @@ def group_experiments(records: list[dict[str, Any]]) -> list[ExperimentGroup]:
             kind = KIND_VALIDATION
         elif r == "Final holdout summary":
             kind = KIND_HOLDOUT
+        elif r == "Out-of-sample check summary":
+            kind = KIND_OUT_OF_SAMPLE
         else:
             kind = KIND_BACKTEST
         strategy = f"{record['strategy_name']} v{record['strategy_version']}"
