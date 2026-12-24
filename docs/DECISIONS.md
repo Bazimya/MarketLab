@@ -1246,3 +1246,36 @@ How it works:
 - **The holdout:** these are the owner's own account records, which the owner sees in MT5 anyway. Showing each trade back adds no new look at the holdout. A scoreboard across trades, which would amount to judging the live period piecemeal, is left to stage 9 and its own decision.
 
 **Tests:** 15 module tests with hand-calculated figures (for example, a buy filled 0.10 worse than its ticket at 0.20 lots costs 2.00 USD, risk is 102.00 USD = 1.02% of 10,000, and a net of 196.60 USD is 1.93 R), and a page test that records, closes and corrects a trade. 14 of 14 mutation checks were caught. One (the sell-side direction of "fill worse than planned") survived at first; a sell case now catches it. The page test also found that forms stayed out of date after a save. The page now redraws itself after every save.
+
+### Decision: Stage 9 — analysis of actual trading outcomes: execution now, results sealed until the forward test ends
+
+**Date:** 2026-12-24
+
+**Owner decision:** Asked what Stage 9 should show while live trades fall inside the forward holdout (2026-12-23 to 2027-06-30), the owner chose **"Split it"**:
+- show execution quality now;
+- keep results totals by strategy sealed until the forward test ends;
+- or open them earlier only on purpose, recorded permanently as a holdout event.
+
+The options rejected were "show everything now" (record the holdout as looked at) and "execution only".
+
+**Decision:** A new "Trading results" page, backed by `marketlab/live/outcomes.py`.
+- **Execution quality (shown now)** contains no profit, win rate or R. It covers:
+  - trades recorded, open and closed, and from a ticket or not;
+  - opened inside the tested 15-minute window, and held past the time exit;
+  - volume, stop and target changes against the ticket;
+  - fills against the ticket's expected fill (which already includes the research's slippage assumption);
+  - money at risk against the configured 1% limit (flagged above 1.05%);
+  - commission and swap actually charged;
+  - typing checks;
+  - recorded opportunities taken.
+
+  It warns:
+  - when fills average worse than expected (beyond half a price step);
+  - when MT5 charges commission although the settings assume none (the research costs would then be understated, and the settings need a recorded decision);
+  - on swap on a swap-free account;
+  - on over-limit risk;
+  - on trades without a stop.
+- **Results (sealed):** per strategy and for all trades: closed trades, wins (a net of exactly 0 is not a win), win rate, net result, average R with a 95% bootstrap range, and "too few trades" below the research minimum of 30. `seal_state()` unseals them only after the holdout end date, or after an `accessed` holdout event for the **same holdout dates** whose reason carries the early-opening tag. `open_early()` records that event, and requires the exact sentence "I am opening the live results before the final evaluation" and a reason. The event appears on the Holdout log. If a strategy is later changed because of what was seen, Rule 8 applies (contaminated holdout, and a new holdout for the changed version).
+- **Shared code:** the per-trade matching of trades to tickets and opportunities moved from the My trades page into `journal.reviewed()`, so both pages use the same code.
+
+**Tests:** 4 module tests and a page test. The page test shows that nothing about results appears while sealed, that a wrong sentence is refused and recorded nowhere, and that the correct sentence records holdout event 1 and shows the table. 16 of 16 mutation checks were caught. Two found gaps: matching each holdout date on its own needed its own test case, and the module tests found a rounding bug (a zero average fill of 0.000000000005 was reported as "worse"), now fixed with a half-price-step tolerance.

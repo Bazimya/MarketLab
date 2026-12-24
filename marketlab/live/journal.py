@@ -340,3 +340,20 @@ def review(trade: dict[str, Any], instrument: InstrumentModel, ticket: Optional[
         out["net"] = profit + float(trade.get("commission") or 0) + float(trade.get("swap") or 0)
         out["r_multiple"] = out["net"] / out["risk_money"] if out["risk_money"] else None
     return out
+
+
+def reviewed(trades: pd.DataFrame, tickets: pd.DataFrame, opportunities: pd.DataFrame,
+             instrument: InstrumentModel) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Each trade (latest versions) with its review, matched to its ticket and that ticket's opportunity."""
+    by_ticket = {int(t["preparation_id"]): t.to_dict() for _, t in tickets.iterrows()} if not tickets.empty else {}
+    by_setup = ({(o["strategy"], o["setup_id"]): o.to_dict() for _, o in opportunities.iterrows()}
+                if not opportunities.empty else {})
+    out = []
+    for _, row in trades.iterrows():
+        t = row.to_dict()
+        ticket = by_ticket.get(int(t["preparation_id"])) if pd.notna(t["preparation_id"]) else None
+        opp = by_setup.get((ticket["strategy"], ticket["setup_id"])) if ticket else None
+        r = review(t, instrument, ticket, opp)
+        r["setup_id"] = ticket["setup_id"] if ticket else None
+        out.append((t, r))
+    return out

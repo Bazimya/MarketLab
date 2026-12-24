@@ -145,3 +145,10 @@ def import_upload(*, file_name: str, content: bytes, instrument: str, timeframe:
 def run_backtest(request: BacktestRequest, paths: Paths) -> BacktestJob:
     return run_single_backtest(request, config=load_config(paths.config_dir), data_root=paths.data_root,
                                db_path=paths.db_path, report_dir=paths.report_dir)
+
+
+def open_live_results_early(paths: Paths, holdout_start, holdout_end, confirmation: str, reason: str) -> int:
+    """Stage 9: record the owner's deliberate early opening of live results as a permanent holdout event."""
+    from marketlab.live import outcomes
+
+    return outcomes.open_early(ExperimentRegistry(paths.db_path), holdout_start, holdout_end, confirmation, reason)

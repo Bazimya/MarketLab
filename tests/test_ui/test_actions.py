@@ -476,3 +476,51 @@ def test_my_trades_page_records_closes_and_corrects_a_trade(monkeypatch, tmp_pat
     assert any("Trade 1 corrected" in s.value for s in at.success)
     row = at.dataframe[0].value.iloc[0]
     assert row["Net (USD)"] == 198.6 and row["Corrections"] == 1
+
+
+def test_trading_results_page_seals_results_until_a_recorded_early_opening(monkeypatch, tmp_path: Path,
+                                                                           ready_config_dir: Path) -> None:
+    from tests.conftest import edit_yaml
+
+    from marketlab.instruments.model import InstrumentModel
+    from marketlab.live import journal as jn
+
+    # A forward holdout that has not ended, as in the real settings.
+    edit_yaml(ready_config_dir / "research.yaml",
+              lambda d: d["periods"].update({"holdout": {"start": "2026-12-23", "end": "2099-12-31"}}))
+    _ready_dataset(tmp_path, ready_config_dir)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    gold = InstrumentModel("XAUUSD", 0.01, 1.0, 2, 0.01, 50.0, 0.01, "USD", "test")
+    book = jn.Journal(live_dir / "live.sqlite")
+    t0 = pd.Timestamp("2026-12-28 08:02", tz="UTC")
+    now = pd.Timestamp("2026-12-28 18:00", tz="UTC")
+    tid = book.record_open(jn.OpenRecord("long", t0, 2000.41, 0.20, 1995.31, 2010.31, strategy="MLH-1"), gold, now)
+    book.record_close(tid, jn.CloseRecord(t0 + pd.Timedelta(hours=2), 2010.31, "take profit", 198.0, -1.4), now)
+
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Trading results").run()
+    assert not at.exception, at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "How the trading was done" in [h.value for h in at.subheader]
+    assert "Sealed" in text and "31 Dec 2099" in text
+    assert "196.60" not in text and not at.dataframe                       # no result anywhere while sealed
+
+    def widget(kind, key):
+        return next(w for w in getattr(at, kind) if w.key == key)
+
+    widget("text_input", "open_confirm").input("open please")
+    widget("text_input", "open_reason").input("testing")
+    widget("button", "open_results").click().run()
+    assert any("exactly" in e.value for e in at.error)
+    assert da.holdout_events(da.Paths.from_environment()).empty           # a refusal records nothing
+
+    widget("text_input", "open_confirm").input("I am opening the live results before the final evaluation")
+    widget("button", "open_results").click().run()
+    assert not at.exception, at.exception
+    assert any("holdout event 1" in s.value for s in at.success)
+    table = at.dataframe[0].value.set_index("Strategy")
+    assert table.loc["MLH-1", "Net (USD)"] == 196.6 and table.loc["MLH-1", "Closed trades"] == 1
+    events = da.holdout_events(da.Paths.from_environment())
+    assert events.iloc[0]["event_type"] == "accessed" and "testing" in events.iloc[0]["reason"]

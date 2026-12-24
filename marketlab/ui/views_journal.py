@@ -192,14 +192,8 @@ def _table(book: j.Journal, trades: pd.DataFrame, tickets: pd.DataFrame, opportu
     if trades.empty:
         theme.empty_state("No trades recorded yet", "Record a trade above after you open it in MT5.")
         return
-    by_ticket = {int(t["preparation_id"]): t.to_dict() for _, t in tickets.iterrows()} if not tickets.empty else {}
-    by_setup = ({(o["strategy"], o["setup_id"]): o.to_dict() for _, o in opportunities.iterrows()}
-                if not opportunities.empty else {})
     rows, reviews = [], {}
-    for _, t in trades.iterrows():
-        ticket = by_ticket.get(int(t["preparation_id"])) if pd.notna(t["preparation_id"]) else None
-        opp = by_setup.get((ticket["strategy"], ticket["setup_id"])) if ticket else None
-        r = j.review(t.to_dict(), instrument, ticket, opp)
+    for t, r in j.reviewed(trades, tickets, opportunities, instrument):
         reviews[int(t["trade_id"])] = r
         rows.append({
             "Trade": int(t["trade_id"]),
