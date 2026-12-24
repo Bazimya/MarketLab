@@ -2,7 +2,8 @@
 
 Presentation only. The checks, detection and the record are in marketlab/live/opportunities.py, and the scan that
 gathers their inputs is marketlab/live/scanner.py (the server timer runs the same scan every minute). No position
-size (stage 7), no orders, and no win/loss result for live opportunities (they fall in the reserved holdout).
+size is worked out only in "Prepare a trade" (stage 7, marketlab/live/preparation.py); nothing places an order,
+and there is no win/loss result for live opportunities (they fall in the reserved holdout).
 """
 
 from __future__ import annotations
@@ -11,8 +12,10 @@ import pandas as pd
 import streamlit as st
 
 from marketlab.live import opportunities as op
+from marketlab.live import preparation as prep
 from marketlab.live import scanner
 from marketlab.live.feed import LiveStore, feed_status
+from marketlab.ui import actions
 from marketlab.ui import data_access as da
 from marketlab.ui import theme
 
@@ -103,6 +106,7 @@ def page_opportunities(paths: da.Paths) -> None:
             _card(o, standings.get(o.strategy, op.Standing(None, "never tested")), result.now, result.usable, quote)
 
     _live_part()
+    _prepare(paths)
 
     st.subheader("Every opportunity recorded")
     st.caption("Each one is kept from the first minute it was seen, whether or not anyone was looking, and can't be "
@@ -124,3 +128,85 @@ def page_opportunities(paths: da.Paths) -> None:
         "Data checks": entries["checks_passed"].map({1: "passed", 0: "failed"}),
         "Research verdict": entries["research_verdict"].fillna("untested"),
     }), hide_index=True, width="stretch")
+
+
+def _prepare(paths: da.Paths) -> None:
+    st.subheader("Prepare a trade")
+    st.caption("Turns an opportunity into the exact MT5 order: lot size from your balance and risk, stop, target and "
+               "when to close. MarketLab places no order; you enter it in MT5 yourself, or not at all.")
+    result = scanner.run(paths, record=False)
+    choices = [o for o in (result.opportunities if result else []) if o.state(result.now) != op.ENDED]
+    if not choices:
+        theme.note("No opportunity to prepare right now. A ticket can only be used in the 15 minutes after a signal "
+                   "bar closes (ENTRY NOW).")
+        return
+    try:
+        instrument, costs, max_risk = scanner.trading_models(paths)
+    except Exception as exc:                         # missing contract or cost settings: say so, never guess
+        st.error(f"The XAUUSD contract or cost settings are incomplete, so no lot size can be worked out: {exc}")
+        return
+    labels = {f"{'BUY' if o.direction == 'long' else 'SELL'} · {o.strategy} v{o.version} · research entry "
+              f"{_clock(o.entry_time)} · {o.state(result.now)}": o for o in choices}
+    o = labels[st.selectbox("Opportunity", list(labels), key="prep_choice")]
+    log = prep.PreparationLog(paths.live_dir / op.LOG_FILE)
+    left, right = st.columns(2)
+    balance = left.number_input("Account balance (USD), as MT5 shows it", min_value=0.0, step=100.0,
+                                value=log.last_balance() or 0.0, key="prep_balance")
+    risk = right.number_input(f"Risk on this trade (% of balance, at most {max_risk:g}%)", min_value=0.0,
+                              max_value=max_risk, value=max_risk, step=0.1, key="prep_risk")
+
+    status = feed_status(LiveStore(paths.live_dir / op.LOG_FILE), now=result.now)
+    quote = (prep.Quote(status.bid, status.ask, status.quote_time or result.now)
+             if status.bid is not None and status.ask is not None else None)
+    t = prep.prepare(o, result.now, result.problems, status.usable, quote, balance, risk, max_risk, instrument, costs,
+                     broker_symbol=status.broker_symbol or "XAUUSD.m")
+    if t.usable:
+        theme.verdict_banner("PASS", [f"Ready: every check passes (price at {t.quote.time:%H:%M:%S} UTC). Prices move, "
+                                      "so check the volume and stop again in MT5 before you press the button."],
+                             kind="Ticket")
+    else:
+        theme.verdict_banner("FAIL", t.refusals + ["Preview only: don't use these numbers for a trade."], kind="Ticket")
+
+    rr = f"{t.reward_risk:.2f} : 1" if t.reward_risk is not None else "no target"
+    theme.kpi_row([
+        ("Volume", f"{t.lots:.2f} lots", f"budget {theme.money(t.risk_budget)} ({t.risk_percent:g}%)"),
+        ("If the stop is hit", theme.money(-t.loss_at_stop) if t.loss_at_stop is not None else "—",
+         "estimated, costs included"),
+        ("If the target is hit", theme.money(t.profit_at_target) if t.profit_at_target is not None else "—",
+         "estimated, costs included" if t.target is not None else "no target: closed at the time exit"),
+        ("Reward : risk", rr, "from the expected fill"),
+    ])
+    if t.entry_estimate is not None:
+        theme.rows([
+            ("Live price", theme.esc(f"bid {t.quote.bid:.2f} / ask {t.quote.ask:.2f}")),
+            ("Expected fill", theme.esc(f"{t.entry_estimate:.2f} (with slippage); the research's signal close was "
+                                        f"{t.signal_close:.2f}, {t.entry_estimate - t.signal_close:+.2f} away")),
+        ])
+    st.markdown("**In MT5**")
+    st.markdown("\n".join(f"{i}. {theme.esc(step)}" for i, step in enumerate(t.mt5_steps(), start=1)))
+    if t.capped_at_max_lot:
+        theme.note(f"The size was capped at the broker's maximum of {instrument.max_lot:g} lots.")
+    st.caption(" ".join(t.cost_notes) + " Not checked: margin and the broker's minimum stop distance; MT5 shows both "
+               "in its order window.")
+
+    if not actions.actions_enabled():
+        st.info("Saving is switched off on this copy of MarketLab (MARKETLAB_UI_ACTIONS=off).")
+    elif st.button("Save this ticket", disabled=not t.usable, key="prep_save",
+                   help="Keeps this ticket permanently so the real trade can be linked to it later. It places no order."):
+        pid = log.save(t, result.now)
+        st.success(f"Saved as ticket {pid}. Nothing was sent to MT5.")
+
+    saved = log.entries()
+    if not saved.empty:
+        st.markdown("**Saved tickets**")
+        st.dataframe(pd.DataFrame({
+            "Ticket": saved["preparation_id"],
+            "Saved (UTC)": saved["saved_at"].dt.strftime("%d %b %H:%M"),
+            "Strategy": saved["strategy"] + " v" + saved["version"],
+            "Side": saved["direction"].map({"long": "BUY", "short": "SELL"}),
+            "Lots": saved["lots"],
+            "Expected fill": saved["entry_estimate"].round(2),
+            "Stop": saved["stop"].round(2),
+            "Target": saved["target"].round(2),
+            "Risk (USD)": saved["loss_at_stop"].round(2),
+        }), hide_index=True, width="stretch")

@@ -1198,3 +1198,24 @@ How it works:
 13 of 13 mutation checks were caught.
 
 **Data check:** on the real data of 24 Dec 2026, the scan finds MLH-2 SELL (signal bar 07:45 UTC, stop 3749.61, time exit 16:30) and MLH-1 BUY (signal bar 09:00 UTC, stop 3650.99, target 3671.94).
+
+### Decision: Stage 7 — position sizing and trade preparation (an MT5 ticket, never an order)
+
+**Date:** 2026-12-24
+
+**Decision:** The Trade opportunities page gains a "Prepare a trade" section, backed by `marketlab/live/preparation.py`. The owner picks an opportunity, types the account balance as MT5 shows it, and chooses a risk percentage. The result is an exact MT5 ticket: symbol XAUUSD.m, side, volume, stop loss, take profit (or none), and the time to close the trade by hand at the strategy's time exit.
+- **Size:** the existing tested sizer (`marketlab/risk/sizing.py`) with the configured XAUUSD.m contract (0.01 worth 1 USD per lot). It always rounds down to the 0.01 volume step, refuses below the minimum lot, and caps at the maximum lot.
+- **Prices:** the expected fill is the live ask plus slippage for a buy, and the live bid minus slippage for a sell. The estimated loss at the stop includes stop slippage and commission; the profit at the target includes commission, with no slippage on a limit order. Each cost shows its source category. The research sized from the signal close; here the size comes from the live price, so the money at risk stays at the chosen percentage. Both prices are shown.
+- **Refusals,** matching the backtest's own rejections. A ticket is refused:
+  - outside ENTRY NOW;
+  - if any live-data check fails, or there is no fresh quote;
+  - if risk is 0% or more than the configured 1% per trade;
+  - if no balance is entered;
+  - if the price has already reached the stop or target (checked against the bid for a buy and the ask for a sell, which is how MT5 triggers them and how the backtest checks them);
+  - below the minimum lot.
+
+  A refused ticket is still shown, marked "Preview only", so the owner can learn the screen, but it cannot be saved. When the price has already passed the stop, no size or money figure is shown, because the stop distance would be measured the wrong way.
+- **Saving:** a usable ticket can be saved to an append-only table (`trade_preparations` in `live.sqlite`, included in the daily backup) so stage 8 can link the real trade to it. Saving sends nothing to MT5.
+- **Not checked:** margin and the broker's minimum stop distance. They are not in the configured specification, so they are not invented. The page tells the owner that MT5 shows both in its order window.
+
+**Tests:** 13 module tests with hand-calculated figures (for example, 10,000 USD at 1% with a buy at ask 2000.26 and stop 1995.31 gives 0.20 lots, −101.00 USD at the stop and +200.00 USD at the target), and a page test of the ticket, saving and refusal. 11 of 11 mutation checks were caught. One (sizing from the signal close instead of the live price) survived at first; a test where the price had moved now catches it.

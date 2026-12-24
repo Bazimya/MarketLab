@@ -373,3 +373,53 @@ def test_trade_opportunities_page_needs_live_data_and_names_failed_checks(monkey
     assert "can&#x27;t be compared" in text or "can't be compared" in text           # no shared bars with the history
     assert "Research support" in text and "MLH-2" in text                              # no strategy has passed
     assert "nothing below is an opportunity" in text
+
+
+def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    from datetime import datetime, timezone
+
+    from marketlab.live import opportunities as op
+    from marketlab.live import scanner
+    from marketlab.live.feed import LiveStore
+    from marketlab.timeutils import parse_server_timezone
+
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    now = datetime.now(timezone.utc)
+    bar = int((pd.Timestamp(now).floor("15min") - pd.Timedelta(minutes=15)).value // 10**9)
+    LiveStore(live_dir / "live.sqlite").accept_message(
+        {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": [[bar, 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]],
+         "quote": {"bid": 2100.4, "ask": 2100.6, "server_time": int(now.timestamp()) - 2}},
+        parse_server_timezone("Etc/UTC"))
+    # A buy whose entry window is open now (the scan itself is tested in tests/test_live/test_opportunities.py).
+    t_now = pd.Timestamp(now)
+    opp = op.Opportunity("MLH-1", "0.1", "MLH1-test-long", "long", t_now - pd.Timedelta(minutes=18),
+                         t_now - pd.Timedelta(minutes=3), 2100.2, 2095.0, 2110.0, t_now + pd.Timedelta(hours=5), "test")
+    monkeypatch.setattr(scanner, "run", lambda paths, now=None, record=True: op.Scan(t_now, [], [opp], 0))
+
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Trade opportunities").run()
+    assert not at.exception, at.exception
+    assert any("Enter your account balance" in m.value for m in at.markdown)        # no balance yet: preview only
+    save = next(b for b in at.button if b.key == "prep_save")
+    assert save.disabled
+
+    next(n for n in at.number_input if n.key == "prep_balance").set_value(10_000.0).run()
+    assert not at.exception, at.exception
+    text = " ".join(m.value for m in at.markdown)
+    # Buy at ask 2100.60 + 0.05 = 2100.65; stop 2095.00 is 5.65 away = 565 USD/lot; 100 USD budget -> 0.17 lots.
+    assert "Ticket: PASS" in text and "0.17 lots" in text
+    assert "Volume: 0.17" in text and "Stop Loss: 2095.00" in text and "Take Profit: 2110.00" in text
+    # At the stop: (5.65 + 0.05) x 100 x 0.17 = 96.90, plus the test config's commission 7.00/lot x 0.17 = 1.19.
+    assert "−98.09 USD" in text
+    assert "157.76 USD" in text                                   # (2110.00 - 2100.65) x 100 x 0.17 - 1.19
+    next(b for b in at.button if b.key == "prep_save").click().run()
+    assert not at.exception, at.exception
+    assert any("Saved as ticket 1" in s.value and "Nothing was sent" in s.value for s in at.success)
+    assert at.dataframe[-1].value["Lots"].tolist() == [0.17]
+
+    next(n for n in at.number_input if n.key == "prep_risk").set_value(0.0).run()
+    assert any("above 0%" in m.value for m in at.markdown)
+    assert next(b for b in at.button if b.key == "prep_save").disabled

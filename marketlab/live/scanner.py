@@ -61,3 +61,17 @@ def run(paths: da.Paths, now: Optional[pd.Timestamp] = None, record: bool = True
     log = op.OpportunityLog(live_file) if record else None
     return op.scan(combined, APPROVED_STRATEGIES, standings(paths), status.usable, status.message,
                    check["verdict"], now, log)
+
+
+def trading_models(paths: da.Paths):
+    """The configured XAUUSD contract and cost model, and the configured maximum risk per trade (percent)."""
+    from marketlab.config import load_config
+    from marketlab.instruments.costs import CostModel
+    from marketlab.instruments.model import InstrumentModel
+    from marketlab.timeutils import parse_server_timezone
+
+    config = load_config(paths.config_dir)
+    spec = config.instruments.instruments["XAUUSD"]
+    instrument = InstrumentModel.from_spec(spec)
+    costs = CostModel(spec, instrument, parse_server_timezone(config.sessions.broker_server_timezone))
+    return instrument, costs, float(config.research.account.risk_per_trade_percent)
