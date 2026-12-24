@@ -154,6 +154,24 @@ def list_experiments(paths: Paths) -> list[dict[str, Any]]:
     return [_decode(r) for r in _query(paths, "SELECT * FROM experiments ORDER BY created_at DESC, rowid DESC")]
 
 
+def _has_table(paths: Paths, name: str) -> bool:
+    return bool(_query(paths, f"SELECT name FROM sqlite_master WHERE type = 'table' AND name = '{name}'"))
+
+
+def list_strategy_versions(paths: Paths):
+    """Every experimental strategy version with its events (read-only; empty on an older database)."""
+    from marketlab.research.experimental import VersionView
+
+    if not _has_table(paths, "strategy_versions"):
+        return []
+    events = _query(paths, "SELECT * FROM strategy_version_events ORDER BY event_id")
+    views = []
+    for r in _query(paths, "SELECT * FROM strategy_versions ORDER BY created_at, rowid"):
+        r["change"], r["evidence"] = json.loads(r["change"]), json.loads(r["evidence"])
+        views.append(VersionView(r, [e for e in events if e["version_id"] == r["version_id"]]))
+    return views
+
+
 def experiments_table(experiments: list[dict[str, Any]]) -> pd.DataFrame:
     rows = []
     for e in experiments:

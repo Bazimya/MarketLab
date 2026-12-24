@@ -121,6 +121,19 @@ def _build_parser() -> argparse.ArgumentParser:
     val.add_argument("--final-holdout", action="store_true", help="the ONE-TIME final evaluation on the holdout")
     val.add_argument("--confirm", default="", help="exact confirmation sentence for --final-holdout")
     val.add_argument("--reason", default="", help="why the final holdout is being opened now")
+    val.add_argument("--version-id", default="", help="validate a recorded experimental version, e.g. 'MLH-2 v0.1-x1'")
+
+    ver = commands.add_parser("version", help="experimental versions of approved strategies (decisions: dashboard only)")
+    ver_commands = ver.add_subparsers(dest="version_command", required=True)
+    ver_commands.add_parser("list", help="list every recorded experimental version and its status")
+    create = ver_commands.add_parser("create", help="permanently record a new experimental version")
+    create.add_argument("--strategy", required=True, choices=sorted(APPROVED_STRATEGIES))
+    create.add_argument("--skip-feature", default="", help="condition to filter on, e.g. trend_alignment")
+    create.add_argument("--skip", nargs="*", default=[], help="condition value(s) whose trades are skipped")
+    create.add_argument("--param", action="append", default=[], help="NAME=VALUE (VALUE read as JSON when possible)")
+    create.add_argument("--reason", required=True, help="why this change is worth testing")
+    create.add_argument("--evidence", default="{}", help="JSON object describing the evidence the idea came from")
+    create.add_argument("--label", default="")
 
     pw = commands.add_parser("ui-password", help="set the dashboard password (only a hash is stored)")
     pw.add_argument("--env-file", type=Path, default=PROJECT_ROOT / ".env")
@@ -187,6 +200,44 @@ def _run_data_command(args: argparse.Namespace, config: MarketLabConfig, logger)
     return 0
 
 
+def _run_version_command(args: argparse.Namespace) -> int:
+    import json
+
+    from marketlab.research import experimental
+
+    registry = ExperimentRegistry(args.db_path)
+    if args.version_command == "list":
+        views = experimental.versions(registry)
+        if not views:
+            print("No experimental versions recorded yet.")
+        for v in views:
+            print(f"{v.record['version_id']}  [{v.status_text}]  {v.record['label']}")
+            print(f"    {v.change_text}")
+        return 0
+    if args.skip_feature and args.param:
+        raise ValueError("give either --skip-feature/--skip or --param, not both")
+    if args.skip_feature:
+        change_type, change = "skip_condition", {"feature": args.skip_feature, "conditions": list(args.skip)}
+    else:
+        params = {}
+        for item in args.param:
+            name, sep, raw = item.partition("=")
+            if not sep:
+                raise ValueError(f"--param must look like NAME=VALUE, got '{item}'")
+            try:
+                params[name] = json.loads(raw)
+            except json.JSONDecodeError:
+                params[name] = raw
+        change_type, change = "parameters", {"params": params}
+    record = experimental.create_version(registry, args.strategy, change_type, change, args.reason,
+                                         json.loads(args.evidence), label=args.label)
+    print(f"Recorded {record['version_id']}: {record['label']}")
+    print(f"  {experimental.describe_change(record['change_type'], record['change'])}")
+    print("It is NOT approved. Test it with: python -m marketlab validate <dataset> "
+          f"--strategy {args.strategy} --version-id '{record['version_id']}'")
+    return 0
+
+
 def _run_validate_command(args: argparse.Namespace, config: MarketLabConfig) -> int:
     if args.final_holdout:
         print("FINAL HOLDOUT EVALUATION: this is recorded permanently and can only be done once per holdout.")
@@ -194,9 +245,11 @@ def _run_validate_command(args: argparse.Namespace, config: MarketLabConfig) -> 
         args.dataset, config=config, data_root=args.data_root, db_path=args.db_path, report_dir=args.report_dir,
         strategy_name=args.strategy, folds=args.folds, parameter_sensitivity=not args.no_parameter_sensitivity,
         exclude_error_rows=args.exclude_error_rows, final_holdout=args.final_holdout,
-        confirm=args.confirm, reason=args.reason,
+        confirm=args.confirm, reason=args.reason, version_id=args.version_id,
     )
     dataset, outcome, module = job.dataset, job.outcome, APPROVED_STRATEGIES[args.strategy]
+    if args.version_id:
+        print(f"EXPERIMENTAL version {args.version_id} (built on {module.NAME} v{module.VERSION})")
     print(f"{module.NAME} v{module.VERSION} on {dataset.dataset_id} ({len(dataset.bars)} bars"
           f"{', ' + str(dataset.data_info['excluded_error_rows']) + ' error rows excluded' if dataset.data_info['excluded_error_rows'] else ''})")
     if not dataset.data_info.get("format_verified"):
@@ -228,6 +281,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _run_data_command(args, config, logger)
         elif args.command == "validate":
             return _run_validate_command(args, config)
+        elif args.command == "version":
+            return _run_version_command(args)
         elif args.command == "ui-password":
             return _run_ui_password(args)
         elif args.command == "ui":

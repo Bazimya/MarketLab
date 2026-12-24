@@ -18,6 +18,7 @@ from marketlab.config import MarketLabConfig, Period, config_hash
 from marketlab.instruments.costs import CostModel, CostScenario
 from marketlab.instruments.model import InstrumentModel
 from marketlab.research.datasets import ResearchDataset, ResearchDatasetError, load_research_dataset
+from marketlab.research import experimental
 from marketlab.research.registry import ExperimentRegistry
 from marketlab.research.validation import (
     ValidationContext,
@@ -52,7 +53,9 @@ def run_dataset_validation(
     final_holdout: bool = False,
     confirm: str = "",
     reason: str = "",
+    version_id: str = "",
 ) -> ValidationJob:
+    """Validate an approved strategy, or (with version_id) one of its recorded experimental versions."""
     if strategy_name not in APPROVED_STRATEGIES:
         raise ValueError(f"'{strategy_name}' is not an approved strategy")
     module = APPROVED_STRATEGIES[strategy_name]
@@ -60,6 +63,13 @@ def run_dataset_validation(
         raise ValueError("folds must be at least 1")
     if not final_holdout and (confirm or reason):
         raise ValueError("a confirmation and reason are only used for the final holdout evaluation")
+    registry = ExperimentRegistry(db_path)
+    strategy = module.strategy_under_test()
+    if version_id:
+        record = registry.get_strategy_version(version_id)
+        if record["base_name"] != strategy_name:
+            raise ValueError(f"{version_id} is a version of {record['base_name']}, not {strategy_name}")
+        strategy = experimental.build_strategy(record, registry.list_version_events(version_id))
     problems = readiness_problems(config)
     if problems:  # checked before reading any data
         raise ValidationNotReadyError("validation can't start:\n  - " + "\n  - ".join(problems))
@@ -69,15 +79,17 @@ def run_dataset_validation(
             f"{module.NAME} needs {module.TIMEFRAME} bars; dataset '{dataset.dataset_id}' is {dataset.timeframe}")
     ctx = ValidationContext(
         bars=dataset.bars, timeframe=dataset.timeframe, dataset_id=dataset.dataset_id, dataset_hash=dataset.sha256,
-        config=config, registry=ExperimentRegistry(db_path), report_dir=report_dir,
+        config=config, registry=registry, report_dir=report_dir,
         symbol=dataset.instrument, data_info=dataset.data_info,
     )
-    strategy = module.strategy_under_test()
     if final_holdout:
         outcome = run_final_holdout_evaluation(strategy, ctx, confirm, reason)
     else:
         grid = module.SENSITIVITY_GRID if parameter_sensitivity else None
         outcome = run_validation(strategy, ctx, folds=folds, param_grid=grid)
+        if version_id:
+            registry.record_version_event(version_id, "validated", f"verdict {outcome.verdict}",
+                                          experiment_id=outcome.summary_experiment_id)
     return ValidationJob(dataset, outcome)
 
 

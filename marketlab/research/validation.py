@@ -74,6 +74,10 @@ class StrategyUnderTest:
     params: Mapping[str, Any] = field(default_factory=dict)
     warmup_bars: int = 0
     approved: bool = False  # set True only for a strategy version the owner approved (docs/DECISIONS.md)
+    # An experimental version (marketlab/research/experimental.py) is judged against the same criteria
+    # without being approved; it can never reach the final holdout until the owner approves it.
+    experimental: bool = False
+    definition: Optional[Mapping[str, Any]] = None
 
 
 @dataclass
@@ -348,7 +352,11 @@ def run_validation(
         headline = by_multiplier[1.0]
         ci = bootstrap_ci(headline["r_multiples"])
         stress = by_multiplier.get(criteria.must_pass_at_spread_multiplier)["metrics"] if criteria.must_pass_at_spread_multiplier else None  # type: ignore[index]
-        verdict, checks, reasons = check_criteria(headline["metrics"], criteria, ci[0], stress, strategy.approved, runner.failed)
+        verdict, checks, reasons = check_criteria(headline["metrics"], criteria, ci[0], stress,
+                                                  strategy.approved or strategy.experimental, runner.failed)
+        if strategy.experimental and not strategy.approved:
+            reasons = reasons + ["EXPERIMENTAL version, not approved: this result is research evidence only, "
+                                 "and the development-period runs are in-sample for a change found on development data"]
 
         folds_metrics = [r["metrics"] for r in runs if r["group"] == "walk_forward"]
         summary = {
@@ -364,13 +372,17 @@ def run_validation(
             "component_experiments": [r.get("experiment_id") for r in runs if r.get("experiment_id")],
             "data_info": ctx.data_info,
         }
+        if strategy.experimental:
+            summary["experimental_version"] = dict(strategy.definition or {})
     except Exception as exc:
         ctx.registry.finish_experiment(summary_id, status="failed", notes=f"M5 validation summary\nFAILED: {exc!r}")
         raise
 
     ctx.registry.finish_experiment(summary_id, status="completed", trade_count=int(summary["headline"]["trades"] or 0),
                                    metrics=json.loads(json.dumps(summary, default=str)),
-                                   validation_status="M5 validation (holdout untouched)", verdict=verdict)
+                                   validation_status=("EXPERIMENTAL version: M5 validation (not approved, holdout untouched)"
+                                                      if strategy.experimental and not strategy.approved
+                                                      else "M5 validation (holdout untouched)"), verdict=verdict)
     text, page = _write_reports(ctx, summary_id, strategy, verdict, checks, reasons, runs, summary, ci, holdout=False)
     return ValidationOutcome(summary_id, verdict, checks, reasons, runs, summary, text, page)
 
@@ -382,6 +394,10 @@ def run_final_holdout_evaluation(
     problems = readiness_problems(ctx.config, ctx.symbol)
     if problems:
         raise ValidationNotReadyError("final evaluation can't start:\n  - " + "\n  - ".join(problems))
+    if not strategy.approved:  # checked BEFORE the holdout is opened, so a refused attempt uses nothing up
+        raise ValidationNotReadyError(
+            f"{strategy.name} v{strategy.version} is not approved by the owner; only an approved version may "
+            "be evaluated on the final holdout")
     research = ctx.config.research
     criteria = research.acceptance_criteria
     grant = open_final_holdout(research.periods, ctx.registry, reason, confirmation)
@@ -447,6 +463,10 @@ def _write_reports(ctx, summary_id, strategy, verdict, checks, reasons, runs, su
         "=" * 78,
         f"Strategy tested:   {strategy.name} v{strategy.version}  (approved by owner: {strategy.approved})",
         f"Parameters:        {dict(strategy.params)}",
+        *([f"EXPERIMENTAL:      {(strategy.definition or {}).get('label', '')} - built on "
+           f"{(strategy.definition or {}).get('base', '')}",
+           f"What changed:      {(strategy.definition or {}).get('change_text', '')}",
+           f"Why:               {(strategy.definition or {}).get('reason', '')}"] if strategy.experimental else []),
         f"Data:              {ctx.dataset_id}  sha256 {ctx.dataset_hash[:16]}...  timeframe {ctx.timeframe}",
         f"Data notes:        {ctx.data_info or 'none'}",
         f"Periods:           development {research.periods.development.start}..{research.periods.development.end}, "

@@ -149,3 +149,53 @@ def test_actions_switched_off(monkeypatch, tmp_path: Path, ready_config_dir: Pat
         assert not at.exception and "switched off" in at.info[0].value
         assert not any(b.label in {"Run the validation", "Run the backtest", "Import this file"} for b in at.button)
     assert len(at.get("file_uploader")) == 0
+
+
+def test_strategy_versions_page_create_test_compare_decide(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    original = actions.run_test(dataset_id, paths, strategy_name="MLH-2", parameter_sensitivity=False)
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Strategy versions").run()
+    assert not at.exception and any("No experimental versions yet" in m.value for m in at.markdown)
+
+    at.selectbox(key="ver_new_base").set_value("MLH-2").run()
+    assert at.button(key="ver_new_create").disabled                     # nothing chosen to skip yet
+    at.multiselect(key="ver_new_values").select("With a strong trend").run()
+    at.text_area(key="ver_new_reason").input("strong-trend trades leaned negative in development").run()
+    at.button(key="ver_new_create").click().run()
+    assert not at.exception, at.exception
+    [view] = da.list_strategy_versions(paths)
+    assert view.record["version_id"] == "MLH-2 v0.1-x1" and view.status == "proposed"
+    assert view.record["change"] == {"feature": "trend_alignment", "conditions": ["With a strong trend"]}
+    assert not any(r.key == "ver_dec_MLH-2_v0_1-x1" for r in at.radio)  # no decision before a test
+
+    at.button(key="ver_run_MLH-2_v0_1-x1").click().run()
+    assert not at.exception, at.exception
+    assert any("Experimental verdict:" in m.value for m in at.markdown)
+    assert da.holdout_events(paths).empty
+    at.button(key="ver_refresh_MLH-2_v0_1-x1").click().run()
+    assert not at.exception, at.exception
+    [view] = da.list_strategy_versions(paths)
+    assert view.status == "validated" and len(view.validations) == 1
+    table = at.dataframe[0].value
+    assert {"Original", "Experimental", "Difference"} <= set(table.columns)
+    trades = table[(table["Measure"] == "Trades") & table["Period"].str.startswith("Validation period (out")]
+    assert trades["Original"].iloc[0] == str(original.outcome.summary["headline"]["trades"])
+    assert any("has now judged 2 versions" in m.value for m in at.markdown)   # the period's reuse is shown
+
+    at.radio(key="ver_dec_MLH-2_v0_1-x1").set_value("approved").run()
+    at.button(key="ver_decide_MLH-2_v0_1-x1").click().run()              # no note: refused, nothing recorded
+    assert da.list_strategy_versions(paths)[0].status == "validated"
+    at.text_input(key="ver_note_MLH-2_v0_1-x1").input("test approval").run()
+    at.button(key="ver_decide_MLH-2_v0_1-x1").click().run()
+    assert not at.exception, at.exception
+    assert da.list_strategy_versions(paths)[0].status == "approved"
+
+    at.sidebar.radio[0].set_value("Strategies").run()
+    assert not at.exception and any("Experimental versions:" in m.value for m in at.markdown)
+
+    monkeypatch.setenv("MARKETLAB_UI_ACTIONS", "off")
+    at.sidebar.radio[0].set_value("Strategy versions").run()
+    assert not at.exception
+    assert not any(b.key and b.key.startswith(("ver_run", "ver_new", "ver_decide")) for b in at.button)

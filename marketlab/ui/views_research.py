@@ -59,6 +59,15 @@ def page_strategies(paths: da.Paths) -> None:
                     st.markdown("**Research so far:** " + " · ".join(
                         f"{g.kind} {g.created_at[:10]} {theme.badge(g.verdict, g.verdict)}" for g in mine),
                         unsafe_allow_html=True)
+                versions = [v for v in da.list_strategy_versions(paths) if v.record["base_name"] == card.key]
+                if versions:
+                    st.markdown(f"**Experimental versions:** {len(versions)} (" + ", ".join(
+                        f"{theme.esc(v.record['version'])} {theme.esc(v.status_text.lower())}" for v in versions) + ")",
+                        unsafe_allow_html=True)
+                if versions or actions.actions_enabled():
+                    c.go_button("Experimental versions" if versions else "Propose an improvement",
+                                "Strategy versions", key=f"ver_{card.key}",
+                                **({"ver_filter": card.key} if versions else {}))
                 with st.expander("Parameters, sensitivity values and full rules"):
                     st.dataframe(pd.DataFrame([{"Parameter": k, "Approved value": str(v),
                                                 "Checked nearby (development only)":
@@ -68,7 +77,8 @@ def page_strategies(paths: da.Paths) -> None:
             else:
                 with st.expander("Why it isn't available"):
                     st.markdown(da.strategy_rules_markdown(card.rules_doc))
-    theme.note("Strategy rules can't be edited here: a changed rule is a new version with its own approval and tests.")
+    theme.note("Strategy rules can't be edited here: a changed rule is a new version with its own approval and tests "
+               "(see Strategy versions).")
 
 
 # --- shared: dataset choice ---------------------------------------------------------------------------------------------

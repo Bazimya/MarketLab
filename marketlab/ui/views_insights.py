@@ -77,7 +77,7 @@ def page_insights(paths: da.Paths) -> None:
     st.caption("Each strategy's latest full validation, measured on the validation period at your configured costs. "
                "That period was unseen when the strategy was fixed, so this is the fair comparison.")
     table = pd.DataFrame([{
-        "Strategy": r.strategy, "Verdict": r.verdict, "Trades": r.metrics.get("trades"),
+        "Strategy": r.strategy + (" (experimental)" if r.experimental else ""), "Verdict": r.verdict, "Trades": r.metrics.get("trades"),
         "Win rate %": (r.metrics.get("win_rate") or 0) * 100,
         "Break-even win rate %": r.breakeven_win_rate * 100 if r.breakeven_win_rate else None,
         "Average win": r.metrics.get("average_win"), "Average loss": r.metrics.get("average_loss"),

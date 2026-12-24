@@ -2,7 +2,8 @@
 buttons call the same engine code as the command line (see marketlab/ui/actions.py). No calculations here.
 
 Pages live in views_workspace.py (dashboard, datasets, import, settings, holdout log) and views_research.py
-(strategies, backtest, validation, results, experiments); shared pieces in common.py, styling in theme.py.
+(strategies, backtest, validation, results, experiments), views_versions.py (experimental strategy
+versions) and views_insights.py (research intelligence); shared pieces in common.py, styling in theme.py.
 
 Run locally:   .venv/bin/python -m marketlab ui
 Password:      set once with  .venv/bin/python -m marketlab ui-password
@@ -25,7 +26,7 @@ from dotenv import load_dotenv  # noqa: E402
 from marketlab.ui import auth  # noqa: E402
 from marketlab.ui import data_access as da  # noqa: E402
 from marketlab.ui import theme  # noqa: E402
-from marketlab.ui import views_insights, views_research, views_workspace  # noqa: E402
+from marketlab.ui import views_insights, views_research, views_versions, views_workspace  # noqa: E402
 from marketlab.ui.common import DISCLAIMER  # noqa: E402
 
 # Settings file (default: the project's .env). The server's own environment always wins over the file.
@@ -77,6 +78,7 @@ PAGES = {
     "Datasets": views_workspace.page_datasets,
     "Import data": views_workspace.page_import,
     "Strategies": views_research.page_strategies,
+    "Strategy versions": views_versions.page_versions,
     "Insights": views_insights.page_insights,
     "Backtest": views_research.page_backtest,
     "Validation": views_research.page_validation,

@@ -2,18 +2,20 @@
 
 What this file does
 -------------------
-It creates and uses db/marketlab.sqlite, which has three tables:
+It creates and uses db/marketlab.sqlite, which has these tables:
 
-- experiments       one row per experiment, with every field CLAUDE.md Rule 9 requires
-- criteria_changes  every change to the acceptance criteria (Rule 10)
-- holdout_events    every access to, or contamination of, the final holdout (Rule 8)
+- experiments              one row per experiment, with every field CLAUDE.md Rule 9 requires
+- criteria_changes         every change to the acceptance criteria (Rule 10)
+- holdout_events           every access to, or contamination of, the final holdout (Rule 8)
+- strategy_versions        every experimental version of an approved strategy: what changed, why, on what evidence
+- strategy_version_events  what happened to each version afterwards (validated, owner decisions)
 
 The protection lives INSIDE the database, as triggers (small rules SQLite runs
 automatically), not just in this Python code:
 
-- rows can never be deleted from any of the three tables, so poor results can't vanish;
+- rows can never be deleted from any table, so poor results can't vanish;
 - a finished experiment (completed / failed / abandoned) can never be edited;
-- criteria changes and holdout events can never be edited.
+- criteria changes, holdout events, strategy versions and their events can never be edited.
 
 So even someone typing raw SQL by hand can't quietly rewrite the research history.
 """
@@ -38,6 +40,8 @@ STATUSES = ("planned", "running", "completed", "failed", "abandoned")
 FINAL_STATUSES = ("completed", "failed", "abandoned")
 VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE", "INVALID")
 HOLDOUT_EVENT_TYPES = ("accessed", "contaminated")
+CHANGE_TYPES = ("skip_condition", "parameters")
+VERSION_EVENTS = ("validated", "approved", "rejected", "keep_researching")
 
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS schema_info (
@@ -86,6 +90,29 @@ CREATE TABLE IF NOT EXISTS holdout_events (
     reason         TEXT NOT NULL CHECK (length(trim(reason)) > 0)
 );
 
+CREATE TABLE IF NOT EXISTS strategy_versions (
+    version_id     TEXT PRIMARY KEY,
+    created_at     TEXT NOT NULL,
+    base_name      TEXT NOT NULL,
+    base_version   TEXT NOT NULL,
+    version        TEXT NOT NULL,
+    label          TEXT NOT NULL CHECK (length(trim(label)) > 0),
+    change_type    TEXT NOT NULL CHECK (change_type IN {CHANGE_TYPES}),
+    change         TEXT NOT NULL,
+    reason         TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+    evidence       TEXT NOT NULL,
+    UNIQUE (base_name, version)
+);
+
+CREATE TABLE IF NOT EXISTS strategy_version_events (
+    event_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    version_id     TEXT NOT NULL REFERENCES strategy_versions(version_id),
+    occurred_at    TEXT NOT NULL,
+    event          TEXT NOT NULL CHECK (event IN {VERSION_EVENTS}),
+    note           TEXT NOT NULL DEFAULT '',
+    experiment_id  TEXT REFERENCES experiments(experiment_id)
+);
+
 CREATE TRIGGER IF NOT EXISTS experiments_no_delete
 BEFORE DELETE ON experiments
 BEGIN
@@ -121,6 +148,30 @@ CREATE TRIGGER IF NOT EXISTS holdout_events_no_update
 BEFORE UPDATE ON holdout_events
 BEGIN
     SELECT RAISE(ABORT, 'holdout events are permanent history (CLAUDE.md Rule 8)');
+END;
+
+CREATE TRIGGER IF NOT EXISTS strategy_versions_no_delete
+BEFORE DELETE ON strategy_versions
+BEGIN
+    SELECT RAISE(ABORT, 'strategy versions are permanent history; record a newer version instead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS strategy_versions_no_update
+BEFORE UPDATE ON strategy_versions
+BEGIN
+    SELECT RAISE(ABORT, 'a strategy version can never be changed; record a newer version instead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS strategy_version_events_no_delete
+BEFORE DELETE ON strategy_version_events
+BEGIN
+    SELECT RAISE(ABORT, 'strategy version events are permanent history');
+END;
+
+CREATE TRIGGER IF NOT EXISTS strategy_version_events_no_update
+BEFORE UPDATE ON strategy_version_events
+BEGIN
+    SELECT RAISE(ABORT, 'strategy version events are permanent history');
 END;
 """
 
@@ -351,3 +402,79 @@ class ExperimentRegistry:
                 (holdout_start.isoformat(), holdout_end.isoformat()),
             ).fetchone()
         return row is not None
+
+
+    # -- experimental strategy versions ------------------------------------------
+
+    def record_strategy_version(
+        self,
+        base_name: str,
+        base_version: str,
+        label: str,
+        change_type: str,
+        change: dict[str, Any],
+        reason: str,
+        evidence: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Permanently record a new experimental version; its number is the next free one for that strategy."""
+        if change_type not in CHANGE_TYPES:
+            raise RegistryError(f"change_type must be one of {CHANGE_TYPES}")
+        with self._connect() as conn:
+            count = conn.execute("SELECT COUNT(*) FROM strategy_versions WHERE base_name = ? AND base_version = ?",
+                                 (base_name, base_version)).fetchone()[0]
+            version = f"{base_version}-x{int(count) + 1}"
+            version_id = f"{base_name} v{version}"
+            conn.execute(
+                """INSERT INTO strategy_versions (version_id, created_at, base_name, base_version, version, label,
+                   change_type, change, reason, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (version_id, _now(), base_name, base_version, version, label.strip(), change_type,
+                 json.dumps(change, sort_keys=True, default=str), reason.strip(),
+                 json.dumps(evidence, sort_keys=True, default=str)),
+            )
+        return self.get_strategy_version(version_id)
+
+    def get_strategy_version(self, version_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM strategy_versions WHERE version_id = ?", (version_id,)).fetchone()
+        if row is None:
+            raise RegistryError(f"no strategy version '{version_id}'")
+        return self._decode_version(row)
+
+    def list_strategy_versions(self, base_name: Optional[str] = None) -> list[dict[str, Any]]:
+        """Every experimental version, oldest first (optionally of one strategy)."""
+        with self._connect() as conn:
+            if base_name is None:
+                rows = conn.execute("SELECT * FROM strategy_versions ORDER BY created_at, rowid").fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM strategy_versions WHERE base_name = ? ORDER BY created_at, rowid",
+                                    (base_name,)).fetchall()
+        return [self._decode_version(row) for row in rows]
+
+    @staticmethod
+    def _decode_version(row: sqlite3.Row) -> dict[str, Any]:
+        record = dict(row)
+        record["change"] = json.loads(record["change"])
+        record["evidence"] = json.loads(record["evidence"])
+        return record
+
+    def record_version_event(self, version_id: str, event: str, note: str = "",
+                             experiment_id: Optional[str] = None) -> int:
+        if event not in VERSION_EVENTS:
+            raise RegistryError(f"event must be one of {VERSION_EVENTS}")
+        self.get_strategy_version(version_id)  # refuses an unknown version with a clear message
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """INSERT INTO strategy_version_events (version_id, occurred_at, event, note, experiment_id)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (version_id, _now(), event, note.strip(), experiment_id),
+            )
+            return int(cursor.lastrowid)
+
+    def list_version_events(self, version_id: Optional[str] = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if version_id is None:
+                rows = conn.execute("SELECT * FROM strategy_version_events ORDER BY event_id").fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM strategy_version_events WHERE version_id = ? ORDER BY event_id",
+                                    (version_id,)).fetchall()
+        return [dict(row) for row in rows]

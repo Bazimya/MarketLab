@@ -25,6 +25,7 @@ from marketlab.data.formats import TIMEFRAME_MINUTES, load_data_formats
 from marketlab.data.pipeline import process_raw_file, validate_raw_file
 from marketlab.data.raw_store import import_raw_file, raw_dir
 from marketlab.data import importer
+from marketlab.research.registry import ExperimentRegistry
 from marketlab.research.jobs import BacktestJob, BacktestRequest, ValidationJob, run_dataset_validation, run_single_backtest
 from marketlab.ui.data_access import Paths
 
@@ -83,13 +84,26 @@ def prepare_dataset(raw_path: Path, timeframe: str, paths: Paths, instrument: st
 
 
 def run_test(dataset_id: str, paths: Paths, *, strategy_name: str = "MLH-1", parameter_sensitivity: bool = True,
-             exclude_error_rows: bool = False) -> ValidationJob:
+             exclude_error_rows: bool = False, version_id: str = "") -> ValidationJob:
     config = load_config(paths.config_dir)
     return run_dataset_validation(
         dataset_id, config=config, data_root=paths.data_root, db_path=paths.db_path, report_dir=paths.report_dir,
         strategy_name=strategy_name, parameter_sensitivity=parameter_sensitivity,
-        exclude_error_rows=exclude_error_rows,
+        exclude_error_rows=exclude_error_rows, version_id=version_id,
     )
+
+
+def create_version(paths: Paths, *, base_name: str, change_type: str, change: dict, reason: str,
+                   evidence: Optional[dict] = None, label: str = "") -> dict:
+    from marketlab.research import experimental
+    return experimental.create_version(ExperimentRegistry(paths.db_path), base_name, change_type, change, reason,
+                                       evidence, label=label)
+
+
+def decide_version(paths: Paths, version_id: str, decision: str, note: str) -> int:
+    """The owner's decision on an experimental version. Only the dashboard offers this."""
+    from marketlab.research import experimental
+    return experimental.record_decision(ExperimentRegistry(paths.db_path), version_id, decision, note)
 
 
 def open_folder(folder: Path) -> None:

@@ -1002,3 +1002,46 @@ Rules carried into the later stages:
 
 **First result (2026-12-24):** no market condition gives a reliable finding for MLH-1, MLH-2 or MLH-3. Every 95% range crosses zero, so no improvement is proposed. Changing a strategy on this evidence would be fitting it to the past. MLH-2 wins 54.9% of validation trades against a break-even of 49.4%, which is why it is profitable.
 
+
+---
+
+### Decision: Stage 2 — experimental strategy versions and side-by-side comparison
+
+**Date:** 2026-12-24
+
+**Decision:** An idea for improving an approved strategy is tested as a separate, permanently recorded **experimental version**. The approved original never changes. Built in `marketlab/research/experimental.py`, two new registry tables, and a new "Strategy versions" page.
+- **Record:** table `strategy_versions` holds what changed, why, and the evidence the idea came from. The id looks like `MLH-2 v0.1-x1`: the base version plus `-xN`, numbered automatically. Database triggers forbid editing or deleting a version. Table `strategy_version_events` holds what happened next (validated, approved, rejected, keep researching), also append-only.
+- **Only two kinds of change**, both mechanical, so no rule is invented:
+  - **skip_condition:** the original's trades minus those taken in a named market condition. These are the Stage 1 conditions (trend alignment, volatility, weekday, entry hour), labelled from completed daily bars at the decision moment, the signal bar's close. Tests check that no future bar is used, including the last bar of an unfinished day. They also check that the warm-up gives the same labels as the full data.
+  - **parameters:** the original rules with new values for existing parameters, checked by the strategy's own parameter rules.
+- **Same test as the original:** the same `run_validation`, data, periods, costs and fixed criteria. The result is labelled EXPERIMENTAL in the database (`validation_status`), the summary (`experimental_version`), the report and the dashboard. The verdict reasons always say that development-period runs are in-sample when the change was found on development data.
+- **Holdout barrier:** `run_final_holdout_evaluation` now refuses **any** unapproved strategy *before* the holdout is opened. Previously it opened the holdout and then returned INVALID, so a refused attempt would have used the holdout up. An experimental version counts as approved only after an `approved` event, and the code allows approval only after a recorded validation.
+- **Owner decisions only on the dashboard:** the command line can create and validate versions (`python -m marketlab version create|list`, `validate --version-id`) but has no decision command, so only the owner can approve.
+- **Validation-period wear:** each version judged on the validation period is counted, and from the second one onwards the dashboard says that every extra try raises the chance of a lucky pass.
+- **Comparison:** original against version on the validation period at base and 2× spread, and on the development period, which is marked in-sample. It shows trades, win rate, profit factor, average R, net profit, worst drawdown, verdict, walk-forward windows and an overlaid return curve. The Insights scoreboard marks experimental rows.
+
+**Reason:** The owner's vision (2026-12-24): improvements need "a new strategy version, a record of what changed, a reason, the experiments supporting it, performance comparisons, out-of-sample validation", and the original and experimental versions must be visible separately.
+
+**Alternatives considered:**
+- Editing parameters of the approved strategy in place: refused by CLAUDE.md ("do not modify an approved strategy version silently").
+- Free-form rule changes: these would be invented rules with no tests, so they need the normal M3 route (written rules, approval, tests).
+- Judging experimental versions as INVALID because they are unapproved: that would give no usable evidence. Instead they are judged on the criteria and kept away from the holdout.
+
+**Impact:**
+- `StrategyUnderTest` gains `experimental` and `definition`.
+- Registry schema: two new tables, created automatically on an existing database; existing tables are unchanged.
+- New page "Strategy versions", with links from the Strategies page.
+
+**Limitations:**
+- Weekday and hour filters read the planned entry (signal close), not the actual fill bar, which can differ after a gap.
+- Each version uses up some of the validation period's independence; this can't be avoided, only counted and shown.
+
+**First result (2026-12-24, server workspace):** `MLH-2 v0.1-x1`, "MLH-2 without strong-trend trades", was recorded *before* it was tested. Its evidence was the Stage 1 leaning on the development period: 344 strong-trend trades averaging −0.041 R, with a 95% range of −0.097 to +0.015, which crosses zero. Validation summary `d050d2f3e4644ef591048c0478953b37`, same dataset and settings as the original:
+
+| | MLH-2 v0.1 (original) | v0.1-x1 (experimental) |
+|---|---|---|
+| Development period, in-sample: net / profit factor / positive walk-forward windows | −598.80 USD / 0.94 / 2 of 4 | +502.78 USD / 1.11 / 4 of 4 |
+| Validation period, out-of-sample: trades / win rate / profit factor / R per trade / net | 193 / 54.9% / 1.25 / +0.04 / +587.25 USD | 91 / 53.8% / 1.05 / +0.01 / +58.92 USD |
+| Verdict | PASS | INCONCLUSIVE (91 trades, below 100; profit factor below 1.2) |
+
+The change looked like a large improvement on the data it was found on and made things worse on data it hadn't seen. That is the textbook sign of fitting noise. The original stays as it is. The owner's decision on the version is pending.
