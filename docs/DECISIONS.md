@@ -952,3 +952,53 @@ A backup is kept only if the snapshot passes SQLite's integrity check and the ar
 
 **Impact:** The research history, which the registry never deletes, now also survives disk mistakes and bad restores, within the retention window.
 
+### Decision: Scope extended to research intelligence, live monitoring and trade preparation (staged)
+
+**Date:** 2026-12-24
+
+**Decision:** The owner gave fresh written scope ("New core vision: MarketLab as an intelligent trading research and trade-preparation system", plus JustMarkets and UI-quality requirements). It covers:
+- research intelligence;
+- experimental strategy versions;
+- improvement proposals;
+- live XAUUSD market data and analysis;
+- trade-opportunity detection;
+- position sizing and trade preparation;
+- manual trade recording;
+- analysis of actual outcomes.
+
+`CLAUDE.md` §4 and §15 list live feeds, automated strategy modification and autonomous strategy discovery as needing "fresh written scope and approval". This message is that written scope. It is built in the owner's nine stages, each tested before the next. Unchanged:
+- no automatic order execution and no broker connection for execution;
+- research never silently changes an approved strategy;
+- the holdout stays protected.
+
+Rules carried into the later stages:
+- **Experimental versions:** MarketLab may formulate and test an experimental version itself. It must:
+  - be a separate, newly named version with its change and reason recorded;
+  - be discovered on development-period data only and judged out-of-sample on the validation period;
+  - never touch the final holdout;
+  - count, in reports, every candidate tried on the same validation period, because trying many candidates there wears it out.
+
+  Only the owner promotes a version to approved.
+- **The 80% win-rate objective** is investigated, not targeted. A strategy is judged by its fixed criteria (profit factor, expectancy, drawdown, sample size), and win rate is always shown next to the win rate needed to break even. A high win rate made of small wins and large losses can still lose money.
+- **Live data:** the source and its cost are investigated and put to the owner before anything is connected. The MT5 Python package works only on Windows, so a Mac or Linux setup needs a bridge or another source. Live data is labelled live, carries its last-update time, and stops opportunities when stale.
+
+**Impact:** `CLAUDE.md` is not edited; this entry records the scope change, as `CLAUDE.md` requires.
+
+### Decision: Stage 1 — research intelligence (market conditions, scoreboard, findings)
+
+**Date:** 2026-12-24
+
+**Decision:** A new "Insights" page, backed by `marketlab/research/conditions.py` and `marketlab/research/insights.py`.
+- **Conditions at entry:** each trade is labelled from daily bars complete before its decision, with no look-ahead (tested, including a mutation check):
+  - **Trend alignment:** (last close − 20-day average) ÷ daily ATR(14), relative to the trade's direction. "Strong" means at least 1 ATR.
+  - **Volatility:** today's ATR(14) compared with the previous 250 days, in thirds. At least 60 days of history are needed.
+  - **Weekday and entry hour,** on the London clock. Sessions are not configured, so none are assumed.
+
+  The thresholds were fixed in code before the analysis ran.
+- **Discovery data:** development-period runs only.
+- **Findings** need at least 30 trades and a **99%** bootstrap range for average R that excludes zero. The stricter level is used because about 20 conditions are checked per strategy. Other differences of at least 0.05 R are shown as "leanings (not proven)" and never acted on. Each weakness becomes a proposed experiment: "skip this condition", with a test plan. Its in-sample effect is labelled as the reason for the idea, not as evidence.
+- **Scoreboard:** each strategy's latest validation, measured on the validation period at base costs. It shows every metric the owner listed, plus total costs and the **break-even win rate**, |avg loss| ÷ (avg win + |avg loss|).
+- **Also on the page:** winners versus losers (results, R, holding time, exits, R distribution) and a glossary of plain-English terms.
+
+**First result (2026-12-24):** no market condition gives a reliable finding for MLH-1, MLH-2 or MLH-3. Every 95% range crosses zero, so no improvement is proposed. Changing a strategy on this evidence would be fitting it to the past. MLH-2 wins 54.9% of validation trades against a break-even of 49.4%, which is why it is profitable.
+

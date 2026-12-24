@@ -148,6 +148,7 @@ every button calls the same tested engine code as the commands above.
 | Datasets | Search and open datasets: date coverage, candle count, quality report, price charts, suitability per strategy |
 | Import data | Upload an export, choose instrument, bar size and server timezone, match the columns, preview, check, import. Every attempt is listed in the import history |
 | Strategies | The strategy library: plain-English rules, parameters, research so far. EDGE v2.1 is listed as not available (rules unrecovered) |
+| Insights | What the research has learned: strategy scoreboard, win rate against break-even, performance by market condition (trend, volatility, weekday, hour), winners versus losers, evidence-backed findings and proposed experiments |
 | Backtest | Guided single backtest: strategy, dataset, period, capital, risk, harsher-only costs, review, run |
 | Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
 | Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |
