@@ -49,7 +49,9 @@ chown -R root:marketlab /opt/marketlab/app
 chmod -R u=rwX,g=rX,o= /opt/marketlab/app
 [ -f app/.env ] && chmod 640 app/.env
 cp app/deploy/marketlab-dashboard.service /etc/systemd/system/marketlab-dashboard.service
+cp app/deploy/marketlab-backup.service app/deploy/marketlab-backup.timer /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable --now marketlab-backup.timer >/dev/null 2>&1
 systemctl enable --now marketlab-dashboard >/dev/null 2>&1
 systemctl restart marketlab-dashboard
 for i in $(seq 1 30); do curl -fs http://172.17.0.1:8501/_stcore/health >/dev/null && break; sleep 1; done

@@ -170,7 +170,13 @@ The application runs on your VPS behind the server's existing Caddy web server (
 - **Update the code there:** `deploy/deploy_dashboard.sh root@SERVER_IP`. Code and `config/` come from the commit; the research state is never touched.
 - **One-time move of research done on the Mac:** `deploy/seed_server_state.sh root@SERVER_IP`. It refuses if the server already has a database, so online work can't be overwritten.
 
-Details are in `docs/DECISIONS.md`, "MarketLab becomes a usable application; the server is the main workspace".
+**Backups:** every day at 03:30 server time, `marketlab-backup.timer` writes one checked backup of `/var/lib/marketlab` to `/var/backups/marketlab/` (database snapshot, data, reports, with a checksum). Backups older than 30 days are removed, but the newest 7 are always kept.
+- Check: `ssh root@SERVER_IP 'systemctl list-timers marketlab-backup.timer; ls -lh /var/backups/marketlab'`
+- Back up now: `ssh root@SERVER_IP systemctl start marketlab-backup`
+- Off-server copy to this Mac: `deploy/fetch_backup.sh root@SERVER_IP` (to `~/MarketLab-backups`, checksum verified). Do this now and then, because a backup on the server is lost if the server is.
+- Restore: stop the app (`systemctl stop marketlab-dashboard`), unpack into an empty folder, move `db`, `data` and `reports` into `/var/lib/marketlab`, `chown -R marketlab:marketlab /var/lib/marketlab`, start the app.
+
+Details are in `docs/DECISIONS.md`, "MarketLab becomes a usable application; the server is the main workspace" and "Daily backups of the server workspace".
 
 ## What you need to provide next
 

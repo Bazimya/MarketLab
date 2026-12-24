@@ -933,3 +933,22 @@ Implementation details the rules left open:
 **Alternatives considered:** a framework migration (rejected: no demonstrated need); keeping the server read-only with publishing from the Mac (rejected: the owner wants to work online, and two writable copies of one append-only registry would diverge).
 
 **Impact:** The local copy is now for development. Research done in the browser stays on the server. The final holdout remains a command-line step.
+
+### Decision: Daily backups of the server workspace
+
+**Date:** 2026-12-24
+
+**Decision:** On the owner's instruction, a systemd timer (`deploy/marketlab-backup.timer`, daily 03:30 server time, catch-up after downtime) runs `deploy/backup_state.sh`. It writes one archive per day to `/var/backups/marketlab/` (root-only, mode 0600). The archive holds:
+- a consistent snapshot of the experiment database (SQLite backup API, safe while the app runs);
+- `data/`: original exports, processed datasets, manifests and the import history;
+- `reports/`;
+- a SHA-256 checksum file.
+
+A backup is kept only if the snapshot passes SQLite's integrity check and the archive lists cleanly; a failed run leaves no file and the unit fails visibly. Pruning removes backups older than 30 days but always keeps the newest 7. `deploy/deploy_dashboard.sh` installs and enables the timer. `deploy/fetch_backup.sh` copies the newest backup to the Mac and verifies its checksum.
+
+**Verified on the server (2026-12-24):** a dry run against the live folder into a temporary folder gave a 6.9 MB archive with a valid checksum. Restoring it gave a database that opens with all 76 experiment records, and the raw export's hash is identical to the live file. A pruning test with 9 backups older than 30 days plus newer ones kept exactly the newest 7.
+
+**Alternatives considered:** a paid off-site backup service (rejected: zero budget); backups only on the Mac (rejected: they depend on the Mac being on). Server backups don't survive loss of the server, so the periodic off-server copy is the owner's step.
+
+**Impact:** The research history, which the registry never deletes, now also survives disk mistakes and bad restores, within the retention window.
+

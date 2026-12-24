@@ -1,0 +1,10 @@
+# One backup of the MarketLab research workspace. Started daily by marketlab-backup.timer.
+# Installed to /etc/systemd/system/ by deploy/deploy_dashboard.sh.
+[Unit]
+Description=MarketLab research backup (/var/lib/marketlab -> /var/backups/marketlab)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/marketlab/app/deploy/backup_state.sh
+Nice=10
+IOSchedulingClass=idle
