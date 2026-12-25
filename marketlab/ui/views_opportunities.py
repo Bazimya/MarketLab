@@ -49,7 +49,11 @@ def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, qu
     with st.container(border=True):
         st.markdown(f"### {theme.esc(side)} gold · {theme.esc(o.strategy)} v{theme.esc(o.version)} "
                     f"{theme.badge(state, STATE_STYLE[state] if usable else 'neutral')} "
-                    f"{theme.badge(standing_text, standing_style)}", unsafe_allow_html=True)
+                    f"{theme.badge(standing_text, standing_style)}"
+                    + (f" {theme.badge('Failed out-of-sample check', 'blocked')}" if s.warning else ""),
+                    unsafe_allow_html=True)
+        if s.warning:
+            st.warning(s.warning)
         st.markdown(theme.esc(STATE_TEXT[state].format(entry=_clock(o.entry_time))))
         target = theme.num(o.target, 2) if o.target is not None else "none (time exit only)"
         rr = f"{o.reward_risk:.2f} : 1" if o.reward_risk is not None else "no fixed target"
@@ -85,6 +89,7 @@ def page_opportunities(paths: da.Paths) -> None:
                 "No approved strategy has passed MarketLab's research. Each signal below is what its frozen rules "
                 "would do, shown and recorded for the forward test, not a recommendation to trade.",
                 "Strategy standings: " + "; ".join(f"{k} {v.verdict or 'untested'} ({v.source})"
+                                                   + (", FAILED the out-of-sample check" if v.warning else "")
                                                    for k, v in sorted(standings.items())) + "."],
                 kind="Research support")
         if result.usable:
@@ -127,6 +132,7 @@ def page_opportunities(paths: da.Paths) -> None:
         "Target": entries["target"].round(2),
         "Data checks": entries["checks_passed"].map({1: "passed", 0: "failed"}),
         "Research verdict": entries["research_verdict"].fillna("untested"),
+        "Research basis": entries["research_source"],
     }), hide_index=True, width="stretch")
 
 
@@ -148,6 +154,9 @@ def _prepare(paths: da.Paths) -> None:
     labels = {f"{'BUY' if o.direction == 'long' else 'SELL'} · {o.strategy} v{o.version} · research entry "
               f"{_clock(o.entry_time)} · {o.state(result.now)}": o for o in choices}
     o = labels[st.selectbox("Opportunity", list(labels), key="prep_choice")]
+    warning = scanner.standings(paths).get(o.strategy, op.Standing(None, "never tested")).warning
+    if warning:
+        st.warning(warning)
     log = prep.PreparationLog(paths.live_dir / op.LOG_FILE)
     left, right = st.columns(2)
     balance = left.number_input("Account balance (USD), as MT5 shows it", min_value=0.0, step=100.0,

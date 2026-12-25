@@ -68,6 +68,25 @@ def test_standing_prefers_the_final_holdout_and_only_pass_is_supported() -> None
     assert not op.standing("INCONCLUSIVE", None).supported
 
 
+@pytest.mark.parametrize("oos, warned", [("FAIL", True), ("PASS", False), ("INCONCLUSIVE", False),
+                                         ("INVALID", False), (None, False)])
+def test_only_a_failed_out_of_sample_check_adds_a_warning(oos, warned) -> None:
+    s = op.standing("PASS", "INCONCLUSIVE", oos, "2020-2022 out-of-sample check")
+    assert (s.verdict, s.source, s.supported) == ("INCONCLUSIVE", "final holdout evaluation", False)   # unchanged
+    assert (s.warning is not None) == warned
+    if warned:
+        assert "FAILED the 2020-2022 out-of-sample check" in s.warning
+        assert s.record_source == "final holdout evaluation; out-of-sample check FAIL (2020-2022 out-of-sample check)"
+    else:
+        assert s.record_source == "final holdout evaluation"
+
+
+def test_the_warning_never_makes_a_pass_unsupported_or_a_fail_supported() -> None:
+    assert op.standing("PASS", None, "FAIL", "x").supported           # a warning, not a new verdict
+    assert not op.standing("FAIL", None, "PASS", "x").supported
+    assert op.standing(None, None, "FAIL", "x").warning is not None   # shown even when never validated
+
+
 # --- detection ------------------------------------------------------------------------------------------------------------
 
 
@@ -131,6 +150,12 @@ def test_record_keeps_the_first_sighting_and_cannot_be_changed(tmp_path: Path) -
     r = rows.iloc[0]
     assert r["detected_at"] == first_seen and r["checks_passed"] == 0 and "not live" in r["check_notes"]
     assert (r["research_verdict"], r["research_source"]) == ("FAIL", "validation")
+    # The warning shown is kept with the record.
+    warned = {"FAKE": op.Standing("INCONCLUSIVE", "final holdout evaluation", "FAIL", "2020-2022 check")}
+    later = op.detect(combined, {"FAKE": _Fake([sig + pd.Timedelta(hours=1)])}, now=first_seen + pd.Timedelta(hours=1))
+    assert log.record(later, warned, [], first_seen + pd.Timedelta(hours=1)) == 1
+    assert log.entries()["research_source"].tolist()[0] == \
+        "final holdout evaluation; out-of-sample check FAIL (2020-2022 check)"
     conn = sqlite3.connect(tmp_path / "live.sqlite", isolation_level=None)
     for sql in ("UPDATE opportunities SET stop = 0", "DELETE FROM opportunities"):
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
@@ -184,3 +209,32 @@ def test_experimental_versions_are_never_scanned() -> None:
 
     assert set(APPROVED_STRATEGIES) == {"MLH-1", "MLH-2", "MLH-3"}
     assert all("-x" not in str(m.VERSION) for m in APPROVED_STRATEGIES.values())
+
+
+# --- standings from the experiment records ------------------------------------------------------------------------------------
+
+
+def _record(eid, strategy, notes, verdict, created, metrics=None, status="completed"):
+    return {"experiment_id": eid, "strategy_name": strategy, "strategy_version": "0.1", "notes": notes,
+            "verdict": verdict, "status": status, "created_at": created, "dataset_id": "d",
+            "date_range_start": "2020-05-04", "date_range_end": "2022-09-18", "metrics": metrics or {}}
+
+
+def test_standings_carry_the_latest_completed_out_of_sample_verdict(monkeypatch) -> None:
+    from marketlab.live import scanner
+
+    records = [
+        _record("v2", "MLH-2", "M5 validation summary", "PASS", "2026-12-23T10:00:00"),
+        _record("h2", "MLH-2", "M5 FINAL HOLDOUT evaluation (holdout event 1)", "INCONCLUSIVE", "2026-12-23T11:00:00"),
+        _record("o2", "MLH-2", "Out-of-sample check summary '2020-2022 out-of-sample check'", "FAIL",
+                "2026-12-24T18:53:00", {"check": "2020-2022 out-of-sample check"}),
+        _record("o1", "MLH-1", "Out-of-sample check summary 'x'", "FAIL", "2026-12-24T18:50:00", {"check": "x"}),
+        _record("o1b", "MLH-1", "Out-of-sample check summary 'x'", None, "2026-12-24T18:52:00", status="failed"),
+        _record("o3", "MLH-3", "Out-of-sample check summary 'y'", "PASS", "2026-12-24T18:54:00", {"check": "y"}),
+    ]
+    monkeypatch.setattr(scanner.da, "list_experiments", lambda paths: records)
+    got = scanner.standings(None)
+    assert (got["MLH-2"].verdict, got["MLH-2"].out_of_sample) == ("INCONCLUSIVE", "FAIL")
+    assert "2020-2022 out-of-sample check" in got["MLH-2"].warning
+    assert got["MLH-1"].out_of_sample == "FAIL"     # a later run that crashed is not a verdict and hides nothing
+    assert got["MLH-3"].out_of_sample == "PASS" and got["MLH-3"].warning is None

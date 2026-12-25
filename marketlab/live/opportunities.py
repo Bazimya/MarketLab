@@ -71,20 +71,43 @@ def data_checks(feed_usable: bool, feed_message: str, agreement_verdict: Optiona
 class Standing:
     verdict: Optional[str]           # PASS / FAIL / INCONCLUSIVE / INVALID, or None when never tested
     source: str                      # which test the verdict comes from
+    out_of_sample: Optional[str] = None   # verdict of the fixed out-of-sample check, when it was run
+    out_of_sample_check: str = ""         # that check's name
 
     @property
     def supported(self) -> bool:
         """Only a PASS means the research supports the strategy; anything else is said plainly."""
         return self.verdict == "PASS"
 
+    @property
+    def warning(self) -> Optional[str]:
+        """Shown with every signal of a strategy that FAILED the out-of-sample check (owner decision 2026-12-24)."""
+        if self.out_of_sample != "FAIL":
+            return None
+        return (f"Warning: this strategy FAILED the {self.out_of_sample_check or 'out-of-sample check'}. On older "
+                "data it was never built or validated on, it did not meet the fixed criteria. Treat its signals with "
+                "extra caution.")
 
-def standing(validation_verdict: Optional[str], holdout_verdict: Optional[str]) -> Standing:
-    """The final holdout evaluation, where there is one, outranks validation: it is the later, stricter test."""
+    @property
+    def record_source(self) -> str:
+        """What is kept with each recorded opportunity: the verdict's source, plus the warning shown, if any."""
+        if self.warning is None:
+            return self.source
+        return f"{self.source}; out-of-sample check FAIL ({self.out_of_sample_check or 'out-of-sample check'})"
+
+
+def standing(validation_verdict: Optional[str], holdout_verdict: Optional[str],
+             out_of_sample_verdict: Optional[str] = None, out_of_sample_check: str = "") -> Standing:
+    """The final holdout evaluation, where there is one, outranks validation: it is the later, stricter test.
+
+    The out-of-sample check never changes the verdict; it only adds a warning when it FAILED.
+    """
+    extra = {"out_of_sample": out_of_sample_verdict, "out_of_sample_check": out_of_sample_check}
     if holdout_verdict is not None:
-        return Standing(holdout_verdict, "final holdout evaluation")
+        return Standing(holdout_verdict, "final holdout evaluation", **extra)
     if validation_verdict is not None:
-        return Standing(validation_verdict, "validation")
-    return Standing(None, "never tested")
+        return Standing(validation_verdict, "validation", **extra)
+    return Standing(None, "never tested", **extra)
 
 
 # --- detection ---------------------------------------------------------------------------------------------------------
@@ -213,7 +236,7 @@ class OpportunityLog:
                     "entry_time, signal_close, stop, target, exit_at, explanation, research_verdict, research_source, "
                     "checks_passed, check_notes, detected_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (o.strategy, o.version, o.setup_id, o.direction, _iso(o.signal_time), _iso(o.entry_time),
-                     o.signal_close, o.stop, o.target, _iso(o.exit_at), o.explanation, s.verdict, s.source,
+                     o.signal_close, o.stop, o.target, _iso(o.exit_at), o.explanation, s.verdict, s.record_source,
                      int(not problems), " | ".join(problems), _iso(now)))
                 new += cur.rowcount
         return new

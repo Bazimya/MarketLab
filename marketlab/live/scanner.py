@@ -40,7 +40,11 @@ def standings(paths: da.Paths) -> dict[str, op.Standing]:
         val = insights.latest_validation(groups, label)
         hold = next((g for g in groups if g.kind == catalog.KIND_HOLDOUT and g.strategy == label
                      and g.status == "completed"), None)
-        out[name] = op.standing(val.verdict if val else None, hold.verdict if hold else None)
+        oos = next((g for g in groups if g.kind == catalog.KIND_OUT_OF_SAMPLE and g.strategy == label
+                    and g.status == "completed"), None)
+        out[name] = op.standing(val.verdict if val else None, hold.verdict if hold else None,
+                                oos.verdict if oos else None,
+                                str((oos.summary.get("metrics") or {}).get("check") or "") if oos else "")
     return out
 
 

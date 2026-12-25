@@ -1369,3 +1369,18 @@ Higher spread made every strategy worse (at ×2: MLH-1 PF 0.78, MLH-2 PF 0.88, M
 - The full suite passed (483 tests). The second-strategy test was added after that run, and it passes together with the runner and config tests.
 - The code was deployed as revision 64379fa-uncommitted, so the experiment records carry that revision.
 
+
+### Decision: Out-of-sample warning on the live pages
+
+**Date:** 2026-12-24
+
+**Decision:** The owner chose "add the warning to MLH-2 on the live pages", from three options: warn, retire it from the live pages, or leave it. Any strategy whose latest completed out-of-sample check is **FAIL** now gets a warning on the Trade opportunities page:
+- each signal card has a red "Failed out-of-sample check" badge and a written warning;
+- the "Prepare a trade" section repeats the warning above the ticket;
+- the research-support banner lists it.
+
+The warning is also kept in each newly recorded opportunity's research basis (for example "final holdout evaluation; out-of-sample check FAIL (2020-2022 out-of-sample check)"). Opportunities recorded earlier are unchanged, because the record is append-only.
+
+**Scope:** MLH-2 asked for this. The rule is general, so MLH-1 and MLH-3, which also failed the check, carry the same warning. The warning never changes a verdict. MLH-2's standing stays "INCONCLUSIVE (final holdout evaluation)", and signals are still shown and recorded for the forward test. A check that crashed does not count as a verdict.
+
+**Tests:** 9 new or extended tests: which verdicts warn (only FAIL), that verdicts stay unchanged, the stored record, the standings lookup, and the card and ticket warnings on the page. 8 mutations were caught. One survived at first (crashed runs could hide a FAIL) and is now tested. The full suite passed, 491 tests.

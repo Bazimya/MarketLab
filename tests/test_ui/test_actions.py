@@ -397,12 +397,17 @@ def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path
     opp = op.Opportunity("MLH-1", "0.1", "MLH1-test-long", "long", t_now - pd.Timedelta(minutes=18),
                          t_now - pd.Timedelta(minutes=3), 2100.2, 2095.0, 2110.0, t_now + pd.Timedelta(hours=5), "test")
     monkeypatch.setattr(scanner, "run", lambda paths, now=None, record=True: op.Scan(t_now, [], [opp], 0))
+    monkeypatch.setattr(scanner, "standings", lambda paths: {"MLH-1": op.standing(
+        "FAIL", None, "FAIL", "2020-2022 out-of-sample check")})
 
     at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
                        ready_config_dir).run(), PASSWORD)
     at.sidebar.radio[0].set_value("Trade opportunities").run()
     assert not at.exception, at.exception
     assert any("Enter your account balance" in m.value for m in at.markdown)        # no balance yet: preview only
+    warnings = [w.value for w in at.warning]
+    assert len(warnings) == 2 and all("FAILED the 2020-2022 out-of-sample check" in w for w in warnings)  # card + ticket
+    assert any("Failed out-of-sample check" in m.value for m in at.markdown)        # badge on the card
     save = next(b for b in at.button if b.key == "prep_save")
     assert save.disabled
 
