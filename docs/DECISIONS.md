@@ -8,18 +8,22 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 
 ## Current status (update whenever it changes)
 
-| Item | Status (2026-12-22) |
+| Item | Status (2026-12-26) |
 |---|---|
 | Master instructions | Replaced by the updated version (see "Master instructions replaced") |
-| M0: strategy discovery | **Complete.** EDGE v2.1 can't be recovered (`docs/STRATEGY_DISCOVERY.md`). Reconstruction proposed, **awaiting owner decision** |
+| Bottom line | **The software works; no strategy has shown a reliable edge after costs.** No strategy has research support, and none should be traded with real money |
+| M0: strategy discovery | **Complete.** EDGE v2.1 can't be recovered (`docs/STRATEGY_DISCOVERY.md`). The owner approved separate reconstructed hypotheses (MLH-1, MLH-2, MLH-3); none is presented as EDGE v2.1 |
 | M1: project foundation | Complete. The owner moved on to M2 without a formal acceptance check |
-| M2: historical data engine | Complete (owner moved on to M4). Built on synthetic fixtures; **not yet verified against a real MT5 export** |
-| M4: backtesting engine | Complete (owner moved on to M5). Tested only with fictional instruments and hand-made proposals; **no strategy result exists** |
-| M5: validation and verdict | **Machinery complete, awaiting owner acceptance check** (160 tests passing in total). Tested only on a synthetic random walk with a test-only strategy. **No research verdict exists**: no approved strategy, no real data, and the inputs below are missing. M5 is a decision point; nothing further is started |
-| M3: strategy implementation | **MLH-1 v0.1 implemented, awaiting owner acceptance check** (194 tests passing in total, including the `validate` command). Rules approved 2026-12-22. Tested on hand-built and synthetic bars only; **no backtest on real gold data exists** |
-| Dashboard (UI) | **Built, awaiting owner acceptance check** (208 tests passing in total). Read-only, password-protected. **Installed on the VPS (2026-12-22)**, not yet public: waiting for the DNS record and the dashboard password |
-| Application (UI) | **Rebuilt 2026-12-24 as a usable application** (see "MarketLab becomes a usable application"); online imports, backtests and validations run on the server; awaiting owner acceptance check |
-| Owner inputs outstanding | Broker and XAUUSD specs (with costs); broker timezone; research periods and holdout; account and risk settings; acceptance criteria; MT5 sample exports |
+| M2: historical data engine | Complete. Used with the owner's real JustMarkets MT5 M15 exports: research dataset from 2022-09-20, and longer history from 2020-03-30 with a recorded exclusion ("Longer history imported from 30 Mar 2020"). The broker clock is `Europe/Athens` |
+| M3: strategy implementation | **MLH-1 v0.1, MLH-2 v0.1 and MLH-3 v0.1 approved, frozen and implemented.** Experimental version MLH-2 v0.1-x1 was rejected by the owner |
+| M4: backtesting engine | Complete. Costs come from the JustMarkets swap-free account settings (`config/instruments.yaml`, `user_provided`). Commission (none) is an assumption and not yet confirmed by a real demo trade |
+| M5: validation and verdict | **Verdicts exist.** MLH-1: validation FAIL. MLH-2: validation PASS (weak), final holdout INCONCLUSIVE (that holdout is now used). MLH-3: validation INCONCLUSIVE (losing). 2020–2022 out-of-sample check: **all three FAIL**. Verdicts are recorded in the experiment database |
+| Final holdout | Old holdout (2026-02-17 to 2026-12-22) retired as contaminated. New holdout **2026-12-23 to 2027-06-30** is the live forward test; strategies stay frozen and live results stay sealed until it ends |
+| Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
+| Live feed | Working when MT5 runs on the owner's Mac. **Stalled since 2026-12-24** (holiday and weekend market closure); MT5 and the feed script must be restarted when the market reopens |
+| Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
+| Tests | 491 passing (2026-12-25), deployed revision `665c0db` |
+| Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; decide the next research step (an MLH-4 plan fixed before testing, or let the forward test run); decide on turning off root password logins on the server (see "Dashboard deployment on the owner's VPS") |
 
 ---
 
