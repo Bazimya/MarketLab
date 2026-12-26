@@ -128,6 +128,8 @@ def test_every_page_renders_real_records(monkeypatch, tmp_path: Path, ready_conf
     at = _app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run()
     _sign_in(at, PASSWORD)
     assert at.sidebar.radio[0].value == "Dashboard" and not at.exception
+    at.sidebar.radio[0].set_value("Research overview").run()
+    assert not at.exception, at.exception
     page = " ".join(m.value for m in at.markdown)
     assert ">Ready<" in page and "Validation" in page and "Final holdout" in page   # readiness, latest findings
 
@@ -199,3 +201,17 @@ def test_out_of_sample_check_from_the_command_line_shows_on_the_dashboard(monkey
     assert any(m.value.startswith("**Costs:**") for m in at.markdown)      # cost levels shown in the detail tab
     at.sidebar.radio[0].set_value("Experiments").run()
     assert not at.exception and set(at.dataframe[0].value["Kind"]) == {"Out-of-sample check"}
+
+
+def test_every_page_sits_in_exactly_one_menu_group_in_workflow_order() -> None:
+    import ast
+
+    tree = ast.parse(Path(APP).read_text())
+    values = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in ("GROUPS", "PAGES"):
+            values[node.targets[0].id] = node.value
+    groups = [p.value for v in values["GROUPS"].values for p in v.elts[1].elts]
+    pages = [k.value for k in values["PAGES"].keys]
+    assert groups == pages                       # same pages, same order: the menu reads group by group
+    assert len(set(pages)) == len(pages) and pages[0] == "Dashboard" and pages[-1] == "Holdout log"

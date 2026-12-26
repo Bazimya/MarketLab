@@ -179,7 +179,9 @@ every button calls the same tested engine code as the commands above.
 
 | Page | What you do there |
 |---|---|
-| Dashboard | See datasets, strategies, experiments, the latest verdicts, data-quality warnings and readiness |
+| Dashboard | The home page: the market now (status, price, condition, session), the live feed, what needs your attention (most urgent first, each with a button to the page that deals with it), what the research engine is doing and found, each strategy's research standing, and what to review next. Every item comes from a stored record; with nothing to report it says so |
+| Activity | What MarketLab actually did, from its records: feed messages per day and every silence of 10 minutes or more, research engine log lines, failed jobs and daily job and experiment counts, opportunities seen, your decisions, trades recorded and corrected, holdout events. Last 24 hours, 7 or 30 days, filtered by area. Reads only; it never changes anything |
+| Research overview | Datasets, strategies, experiments, the latest verdicts, data-quality warnings and readiness (the earlier dashboard) |
 | Research Centre | What the research engine is doing: jobs running and queued, experiments today, hypotheses tested and rejected, candidates waiting for validation or a forward test, the validation budget, the activity history, what runs next, and every candidate with its exact rules, question, difference from earlier candidates and test results. Counted from records only |
 | Datasets | Search and open datasets: date coverage, candle count, quality report, price charts, suitability per strategy |
 | Import data | Upload an export, choose instrument, bar size and server timezone, match the columns, preview, check, import. Every attempt is listed in the import history |
@@ -196,6 +198,7 @@ every button calls the same tested engine code as the commands above.
 | Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
 | Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |
 | Experiments | Every experiment with a readable name, filters, details and side-by-side comparison (automated research runs are hidden unless chosen in the Kind filter) |
+| Glossary | Every trading and research word the application uses, in plain English, with a search |
 | Settings | Settings grouped by topic, each marked required, optional or assumption |
 | Holdout log | Every opening or retirement of the final holdout |
 

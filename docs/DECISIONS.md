@@ -22,8 +22,8 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis with timeframes, levels and market condition, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
 | Live feed | Working when MT5 runs on the owner's Mac (connected on 2026-12-26; the market is closed until Sunday 23:00 UTC). Script 1.10 adds MT5's economic calendar and a terminal name; the owner must install it. A second feed from MT5 on the server **could not be made to run** (MT5's copy protection refuses Wine; see "Owner decisions 1A, 2A + 2B and 3A") |
 | Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
-| Tests | 649 passing (2026-12-26) |
-| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4. **Priority 4 completed 2026-12-26:** account risk limits, approve/reject decisions and what cancels a setup; see "Trade assistance (Priority 4)" |
+| Tests | 664 passing (2026-12-26) |
+| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4. **Priority 4 completed 2026-12-26:** account risk limits, approve/reject decisions and what cancels a setup; see "Trade assistance (Priority 4)". **Priority 5 started 2026-12-26:** a new home dashboard, an activity history, a glossary and a menu grouped by workflow; see "Product experience (Priority 5), first part" |
 | Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); install feed script 1.10 in MT5 (it adds the calendar); choose an option for a feed while the Mac is off (keep the Mac awake, a paid Windows VPS, or more investigation). Root password logins on the server were **turned off on 2026-12-26** (owner decision 3A) |
 
 ---
@@ -1656,4 +1656,42 @@ These settings are used only by the live pages. They change the settings fingerp
 - Tickets saved before today have no decision and are counted as "trades without an approved ticket" when traded.
 - Only trades recorded in My trades are known to the limits: a trade opened in MT5 and not recorded is invisible to them.
 - 28 new tests (649 in all). A mutation check caught 21 of 25 deliberate breaks at first. Two of the four survivors were real gaps (room left today below zero, a trade linked to an old ticket); tests were added and now catch both. The other two were equivalent: `>` against `>=` with a one-billionth tolerance, which no input separates.
+
+---
+
+### Decision: Product experience (Priority 5), first part
+
+**Date:** 2026-12-26
+
+**Decision:** The owner asked to "start priority 5". Vision section 11 lists eight questions the dashboard must answer, and section 12 asks for a visible activity history. This first part covers those, the glossary and the menu:
+
+1. **A new home page, "Dashboard"** (`marketlab/ui/views_home.py`). It shows the market now (status, live price, condition, session), the live feed, what needs attention, what the research engine is doing (the numbers from the end of the vision document) and its latest log lines, each strategy's research standing, and what to review next.
+   - What needs attention is decided by tested rules in `marketlab/ui/home.py`, from recorded facts only. Each item has a level:
+     - *blocked*: a dead feed while the market is open (or its state unknown), or an open trade without a stop;
+     - *action*: an opportunity in its entry window with no decision, an approved ticket not recorded as a trade after 30 minutes, a feed script older than 1.10, or research jobs that failed today;
+     - *note*: candidates awaiting a forward test, high-importance news within 2 hours, no calendar yet, or no strategy with research support.
+   - Items are listed most urgent first, each with a button to the page that deals with it. With nothing to report, the page says so; nothing is invented.
+   - The earlier dashboard is kept, unchanged, as "Research overview".
+2. **Activity** (`marketlab/ui/activity.py`, `views_activity.py`): one table of what MarketLab did, newest first, for the last 24 hours, 7 or 30 days. It covers:
+   - feed messages per day (terminals, refused bars, calendar deliveries) and every silence of 10 minutes or more. A silence is not explained, because the record can't tell MT5 being off from the market being closed;
+   - the research engine's own log, every failed or abandoned job, and jobs and experiments per day;
+   - opportunities, decisions, trades and their corrections;
+   - holdout events.
+
+   Every database is opened read-only, and a missing one is never created.
+3. **Glossary**: about 30 new plain-English terms (prices and orders, timeframes, sessions, opportunities, tickets, limits, research stages and verdicts), on their own page with a search.
+4. **Menu grouped by workflow**: Today, Market, Trading, Research, Data, Help and settings. Each group has its own icon, in workflow order. Page names are unchanged, so every existing link and test still works.
+
+**Reason:** `docs/PRODUCT_VISION.md` sections 11 and 12, and Priority 5 ("Improve the dashboard", "Improve the Live Market experience", "Ensure the application works reliably on the deployed server").
+
+**Alternatives considered:**
+- Streamlit's multipage navigation (`st.navigation`) with real section headings. Not used yet: every page test drives the single sidebar menu, and the grouped order with icons gives most of the benefit without rewriting them.
+- Writing scan or service runs into a new activity table. Not done: the activity history uses only records that already exist, so it can't drift from what really happened.
+
+**Impact:**
+- New: `marketlab/ui/home.py`, `activity.py`, `views_home.py`, `views_activity.py`, `views_glossary.py`. Changed: `app.py` (menu), `glossary.py`.
+- 15 new tests (664 in all). A mutation check caught 12 of 16 deliberate breaks at first (counted by command).
+- One survivor was a real gap: the activity test's events all had the same time, so sorting wasn't tested. It now uses different times, and that break is caught.
+- Two survivors showed redundant code, now removed: a sort the rules' own order made unnecessary, and a level check. The fourth (read-only mode on SELECT-only queries) can't be observed and stays as a safeguard.
+- **Still to do in Priority 5:** the Strategy Library (rules, versions, research history and validation status in one place), Reports that explain what the results mean, and the remaining polish of the Live market and trade proposal pages.
 

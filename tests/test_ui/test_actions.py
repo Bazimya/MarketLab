@@ -620,3 +620,58 @@ def test_trading_results_page_seals_results_until_a_recorded_early_opening(monke
     assert table.loc["MLH-1", "Net (USD)"] == 196.6 and table.loc["MLH-1", "Closed trades"] == 1
     events = da.holdout_events(da.Paths.from_environment())
     assert events.iloc[0]["event_type"] == "accessed" and "testing" in events.iloc[0]["reason"]
+
+
+def test_home_page_shows_what_needs_attention_from_real_records(monkeypatch, tmp_path: Path,
+                                                               ready_config_dir: Path) -> None:
+    from datetime import datetime, timezone
+
+    from marketlab.instruments.model import InstrumentModel
+    from marketlab.live import journal as jn
+    from marketlab.live import opportunities as op
+    from marketlab.live.feed import LiveStore
+    from marketlab.timeutils import parse_server_timezone
+
+    _ready_dataset(tmp_path, ready_config_dir)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    now = datetime.now(timezone.utc)
+    t_now = pd.Timestamp(now)
+    bar = int((t_now.floor("15min") - pd.Timedelta(minutes=15)).value // 10**9)
+    store = LiveStore(live_dir / "live.sqlite")
+    for k, bid in enumerate((2100.4, 2100.5)):                    # a changing price: the market is live
+        store.accept_message({"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "source": "mac",
+                              "bars": [[bar, 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]],
+                              "quote": {"bid": bid, "ask": bid + 0.2, "server_time": int(now.timestamp()) - 2}},
+                             parse_server_timezone("Etc/UTC"), now=now - pd.Timedelta(seconds=10 - 5 * k))
+    opp = op.Opportunity("MLH-1", "0.1", "MLH1-home", "long", t_now - pd.Timedelta(minutes=18),
+                         t_now - pd.Timedelta(minutes=3), 2100.2, 2095.0, 2110.0, t_now + pd.Timedelta(hours=5), "t")
+    op.OpportunityLog(live_dir / "live.sqlite").record([opp], {"MLH-1": op.standing("FAIL", None)}, [], t_now)
+    gold = InstrumentModel("XAUUSD", 0.01, 1.0, 2, 0.01, 100.0, 0.01, "USD", "test")
+    jn.Journal(live_dir / "live.sqlite").record_open(
+        jn.OpenRecord("long", t_now - pd.Timedelta(hours=1), 2100.0, 0.01, None, None), gold, t_now)
+
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    assert not at.exception, at.exception
+    assert at.sidebar.radio[0].value == "Dashboard"
+    text = " ".join(m.value for m in at.markdown)
+    assert "Trade(s) 1 have no stop loss recorded" in text
+    assert "MLH-1 signalled a BUY that is in its 15-minute entry window now" in text
+    assert "The live feed is" not in text                          # the feed is live
+    assert ">Opportunities now<" in text and "Needs you" in text
+    assert "Record the stop loss of every open trade" in text      # first step to review
+    assert [h.value for h in at.subheader][:2] == ["Needs your attention", "The market"]
+
+    next(b for b in at.button if b.key == "home_attention_0").click().run()     # "Open" goes to the page
+    assert not at.exception, at.exception
+    assert at.sidebar.radio[0].value == "My trades"
+
+    at.sidebar.radio[0].set_value("Activity").run()
+    assert not at.exception, at.exception
+    table = at.dataframe[0].value
+    assert any("MLH-1 v0.1 BUY signal seen" in e for e in table["What happened"])
+    assert any(e.startswith("2 messages from MT5 (mac)") for e in table["What happened"])
+    at.sidebar.radio[0].set_value("Glossary").run()
+    next(t for t in at.text_input if t.key == "glossary_search").set_value("entry window").run()
+    assert any("Entry window" in m.value for m in at.markdown) and not any("**Spread**" in m.value for m in at.markdown)
