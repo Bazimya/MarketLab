@@ -11,6 +11,7 @@ event. Each comes from a record some part of MarketLab wrote while working:
   Opportunities  each opportunity the first time the server's scan saw it
   Decisions      each approval or rejection
   Trades         each trade recorded in My trades, its close, and every correction
+  Alerts         every phone alert sent or failed, and when its problem cleared (marketlab/alerts.py)
   Holdout        every holdout event (access, contamination, a new holdout)
 
 Every database is opened read-only, so looking at this page never creates or changes anything. A missing
@@ -27,7 +28,7 @@ import pandas as pd
 
 FEED_SILENCE = pd.Timedelta(minutes=10)
 COLUMNS = ["time", "area", "event"]
-AREAS = ("Feed", "Research", "Opportunities", "Decisions", "Trades", "Holdout")
+AREAS = ("Feed", "Research", "Opportunities", "Decisions", "Trades", "Alerts", "Holdout")
 
 
 def _iso(t: pd.Timestamp) -> str:
@@ -137,6 +138,9 @@ def live_events(live: Path, since: pd.Timestamp) -> list[dict[str, Any]]:
                              "trade_closes WHERE recorded_at >= ?", s), "Trades", "recorded_at",
                  lambda r: (f"Trade {r['trade_id']} closed ({r['exit_reason']})" if r["version"] == 1 else
                             f"Trade {r['trade_id']} close corrected: {r['correction_reason']}"))
+    out += _rows(_read(live, "SELECT at, event, text, detail FROM alerts WHERE at >= ?", s), "Alerts", "at",
+                 lambda r: {"sent": f"Alert sent: {r['text']}", "failed": f"Alert failed ({r['detail']}): {r['text']}",
+                            "cleared": "An alerted problem cleared"}[r["event"]])
     return out
 
 

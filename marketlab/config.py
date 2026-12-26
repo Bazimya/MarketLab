@@ -252,6 +252,7 @@ class AccountSettings(StrictModel):
     daily_loss_limit_percent: Optional[float] = Field(default=None, gt=0, le=100)
     max_open_risk_percent: Optional[float] = Field(default=None, gt=0, le=100)
     max_open_positions: Optional[int] = Field(default=None, ge=1)
+    max_exposure_multiple: Optional[float] = Field(default=None, gt=0)
 
 
 class CostStress(StrictModel):

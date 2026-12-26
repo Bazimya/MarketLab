@@ -60,6 +60,12 @@ def _missing(v: Any) -> bool:
     return v is None or (isinstance(v, float) and pd.isna(v)) or v is pd.NaT
 
 
+def position_value(price: float, lots: float, instrument: InstrumentModel) -> float:
+    """What a position is worth: the money value of the whole price, from the configured contract (for XAUUSD.m,
+    a 0.01 step is worth 1.00 USD per lot, so 2,100.00 x 0.20 lots = 42,000 USD = price x 100 oz x lots)."""
+    return instrument.price_to_money(price, lots)
+
+
 def open_positions(trades: pd.DataFrame, instrument: InstrumentModel, costs: CostModel) -> list[OpenPosition]:
     """Journal trades without a close, each with the money lost if its stop is hit (None when it has no stop)."""
     out: list[OpenPosition] = []
@@ -70,13 +76,14 @@ def open_positions(trades: pd.DataFrame, instrument: InstrumentModel, costs: Cos
         if not _missing(t.get("closed_at")):
             continue
         if _missing(t.get("stop")):
-            out.append(OpenPosition(int(t["trade_id"]), None))
+            out.append(OpenPosition(int(t["trade_id"]), None,
+                                    position_value(float(t["entry_price"]), float(t["lots"]), instrument)))
             continue
         sign = 1.0 if t["direction"] == "long" else -1.0
         lots = float(t["lots"])
         distance = max((float(t["entry_price"]) - float(t["stop"])) * sign, 0.0)
         risk = instrument.price_to_money(distance + slip, lots) + costs.commission_money(lots)
-        out.append(OpenPosition(int(t["trade_id"]), risk))
+        out.append(OpenPosition(int(t["trade_id"]), risk, position_value(float(t["entry_price"]), lots, instrument)))
     return out
 
 
@@ -97,9 +104,10 @@ def realised_on(trades: pd.DataFrame, day, clock: ServerClock) -> float:
 
 
 def account_check(trades: pd.DataFrame, now: pd.Timestamp, clock: ServerClock, balance: float, new_risk: float,
-                  limits: Limits, instrument: InstrumentModel, costs: CostModel) -> AccountCheck:
+                  limits: Limits, instrument: InstrumentModel, costs: CostModel,
+                  new_value: float = 0.0) -> AccountCheck:
     return check_account(balance, open_positions(trades, instrument, costs),
-                         realised_on(trades, server_day(now, clock), clock), new_risk, limits)
+                         realised_on(trades, server_day(now, clock), clock), new_risk, limits, new_value)
 
 
 # --- the decisions ----------------------------------------------------------------------------------------------------

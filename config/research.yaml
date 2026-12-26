@@ -23,6 +23,7 @@ account:
   daily_loss_limit_percent: 3.5  # worst case today (closed losses + every open stop + the new trade)
   max_open_risk_percent: 2.5     # all open trades hitting their stops together
   max_open_positions: 2          # trades open at the same time
+  max_exposure_multiple: 20      # open positions' value (price x 100 oz x lots) at most 20 times the balance
 
 periods:
   # Set 2026-12-23 from dataset XAUUSD_M15_d30afee46a_de720e04 (JustMarkets XAUUSD.m M15),

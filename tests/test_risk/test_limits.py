@@ -10,12 +10,14 @@ import pytest
 from marketlab.config import load_config
 from marketlab.risk.limits import Limits, OpenPosition, check_account
 
-LIMITS = Limits(daily_loss_limit_percent=3.5, max_open_risk_percent=2.5, max_open_positions=2)
+LIMITS = Limits(daily_loss_limit_percent=3.5, max_open_risk_percent=2.5, max_open_positions=2,
+                max_exposure_multiple=20)
 
 
 def test_configured_limits_load() -> None:
     a = load_config().research.account
-    assert (a.daily_loss_limit_percent, a.max_open_risk_percent, a.max_open_positions) == (3.5, 2.5, 2)
+    assert (a.daily_loss_limit_percent, a.max_open_risk_percent, a.max_open_positions,
+            a.max_exposure_multiple) == (3.5, 2.5, 2, 20)
 
 
 def test_nothing_open_allows_a_trade_and_reports_the_room() -> None:
@@ -70,9 +72,10 @@ def test_an_open_trade_without_a_stop_blocks_everything() -> None:
 
 
 def test_unset_limits_are_refused_never_read_as_no_limit() -> None:
-    c = check_account(10_000, [], 0.0, 10.0, Limits(None, None, None))
+    c = check_account(10_000, [], 0.0, 10.0, Limits(None, None, None, None))
     assert c.refusals == [f"The account limit {n} is not set in config/research.yaml." for n in
-                          ("daily_loss_limit_percent", "max_open_risk_percent", "max_open_positions")]
+                          ("daily_loss_limit_percent", "max_open_risk_percent", "max_open_positions",
+                           "max_exposure_multiple")]
     assert c.room_today is None
 
 
@@ -85,3 +88,18 @@ def test_room_left_today_never_goes_below_zero() -> None:
     # Lost 300 today with 100 still open: 50 over the 350 limit, shown as no room, not as -50.
     c = check_account(10_000, [OpenPosition(1, 100.0)], -300.0, 10.0, LIMITS)
     assert c.room_today == 0.0 and not c.ok
+
+
+def test_exposure_hand_calculated_and_its_boundary() -> None:
+    # Balance 10,000, limit 20x = 200,000. One open position worth 120,000 plus a new one of 80,000 = 200,000: allowed.
+    c = check_account(10_000, [OpenPosition(1, 50.0, 120_000.0)], 0.0, 50.0, LIMITS, new_value=80_000.0)
+    assert c.ok, c.refusals
+    assert c.exposure == 200_000.0 and c.exposure_limit == 200_000.0 and c.exposure_multiple == 20.0
+    c = check_account(10_000, [OpenPosition(1, 50.0, 120_000.0)], 0.0, 50.0, LIMITS, new_value=80_000.01)
+    assert c.refusals == ["Open positions would be worth 200,000.01 USD, 20.0 times the balance (limit 20 times, "
+                          "200,000.00 USD)."]
+
+
+def test_a_trade_without_a_stop_still_counts_toward_exposure() -> None:
+    c = check_account(10_000, [OpenPosition(1, None, 150_000.0)], 0.0, 10.0, LIMITS, new_value=60_000.0)
+    assert c.exposure == 210_000.0 and any(r.startswith("Open positions would be worth") for r in c.refusals)

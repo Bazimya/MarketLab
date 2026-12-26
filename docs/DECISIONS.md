@@ -22,9 +22,9 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis with timeframes, levels and market condition, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
 | Live feed | Working when MT5 runs on the owner's Mac (connected on 2026-12-26; the market is closed until Sunday 23:00 UTC). Script 1.10 adds MT5's economic calendar and a terminal name; the owner must install it. A second feed from MT5 on the server **could not be made to run** (MT5's copy protection refuses Wine; see "Owner decisions 1A, 2A + 2B and 3A") |
 | Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
-| Tests | 673 passing (2026-12-26) |
-| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4. **Priority 4 completed 2026-12-26:** account risk limits, approve/reject decisions and what cancels a setup; see "Trade assistance (Priority 4)". **Priority 5 started 2026-12-26:** a new home dashboard, an activity history, a glossary and a menu grouped by workflow; then result explanations, the strategy library's standing and history, and clearer live and trade pages; see "Product experience (Priority 5)", first and second parts |
-| Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); install feed script 1.10 in MT5 (it adds the calendar); choose an option for a feed while the Mac is off (keep the Mac awake, a paid Windows VPS, or more investigation). Root password logins on the server were **turned off on 2026-12-26** (owner decision 3A) |
+| Tests | 706 passing (2026-12-26) |
+| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4. **Priority 4 completed 2026-12-26:** account risk limits, approve/reject decisions and what cancels a setup; see "Trade assistance (Priority 4)". **Priority 5 started 2026-12-26:** a new home dashboard, an activity history, a glossary and a menu grouped by workflow; then result explanations, the strategy library's standing and history, and clearer live and trade pages; see "Product experience (Priority 5)", first and second parts. **Also built 2026-12-26:** a Risk management page, an exposure limit, background-job times in `config/schedule.yaml` and phone alerts through ntfy; see "Risk page, exposure limit, job schedule and phone alerts" |
+| Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); install feed script 1.10 in MT5 (it adds the calendar); create the alert channel on Settings and subscribe to it in the ntfy app; choose an option for a feed while the Mac is off (keep the Mac awake, a paid Windows VPS, or more investigation). Root password logins on the server were **turned off on 2026-12-26** (owner decision 3A) |
 
 ---
 
@@ -1729,4 +1729,45 @@ These settings are used only by the live pages. They change the settings fingerp
 - New: `marketlab/research/explain.py`. Changed: `views_research.py` (Results, Strategies), `views_live.py`, `views_opportunities.py`.
 - 9 new tests (673 in all), one checking that an automated research result says the engine judges by a stricter bar than the fixed rules. A mutation check caught 9 of 12 deliberate breaks at first (counted by command). The 3 survivors were missing boundary cases: a range starting exactly at zero, exactly 30 trades, a win rate below break-even. Tests were added and all 3 are now caught.
 - Priority 5 is complete as far as the vision lists it. Further polish follows owner feedback after use.
+
+---
+
+### Decision: Risk page, exposure limit, job schedule and phone alerts
+
+**Date:** 2026-12-26
+
+**Decision:** The owner asked to "build the risk page, exposure limit and job frequency, use ntfy". These were the gaps left after Priorities 4 and 5.
+
+1. **Risk management page** (Trading group). It shows:
+   - the account limits;
+   - what is in use now: open trades, open risk, exposure, today's closed losses and the room left today, from the trades in My trades and a balance the owner types;
+   - whether a new trade at the configured risk fits;
+   - the open trades with their risk and position value;
+   - how each number is worked out.
+
+   The figures come from the same `account_check` that runs before a ticket can be approved; the page does no calculation of its own.
+2. **Exposure limit** (`account.max_exposure_multiple: 20` in `config/research.yaml`). The value of all open positions plus the new one (price × 100 oz × lots, using the entry price) may not exceed 20 times the balance. Without it, the 1% risk rule allows a very large position whenever the stop is very tight. A gap through such a stop costs far more than planned. Trades without a recorded stop still count, at their full value. 20 is a starting value chosen by Claude, not a broker margin rule, and the owner may change it. At 10,000 USD it allows about 1.00 lot at 2,000 USD gold. Reaching the limit exactly is allowed.
+3. **Job times in `config/schedule.yaml`.** It sets the research cycle (default every 30 minutes), the opportunity scan (every minute), the alert check (every 2 minutes) and the backup (02:30 UTC). Each accepts only a listed set of values. The timer files in `deploy/` are now templates with one `OnCalendar=@SCHEDULE@` line. The deploy script renders them (`python -m marketlab render-timers`), validates each with `systemd-analyze calendar` and installs them. All times name UTC explicitly because the server clock is Europe/Berlin. The old backup time, 03:30 server time, was 02:30 UTC in winter only; it is now 02:30 UTC all year. Settings shows the current times.
+4. **Phone alerts through ntfy.sh** (free, no account; the owner chose ntfy).
+   - `marketlab-alerts.timer` runs `alerts-check`, which works out what needs attention exactly as the home page does.
+   - The problems alerted are: feed stopped while the market is open, an opportunity in its entry window, an open trade without a stop, an approved ticket not recorded, and research jobs failed.
+   - Each problem has a stable key. It is alerted once, again only after it has cleared, and at most 5 a run. A failed send is recorded and retried at the next check.
+   - Alert texts carry no prices, balances, lots or counts. A test checks this.
+   - The channel name is 22 random characters after `marketlab-`. It is created on Settings, stored at mode 0600 in the live folder, and shown only on that page, so it never passes through Claude or the logs.
+   - Every sent, failed and cleared alert is kept in an append-only `alerts` table and shown on Activity.
+   - The service may use the internet (it must, to reach ntfy) but has a read-only system and cannot trade.
+
+**Reason:** `docs/PRODUCT_VISION.md` sections 10 to 12: risk management as its own area, protection against oversized positions, scheduled jobs the owner can understand and change, and notification of problems and opportunities while away from the screen.
+
+**Alternatives considered:**
+- Email alerts: these would need an SMTP account and password on the server, which is a credential to manage.
+- Telegram: this would need a bot token.
+- A self-hosted ntfy server: there is no benefit while the alerts carry no private details.
+- Making the job times editable on the Settings page: not done. A change must go through a commit and a redeploy, so it is reviewed, recorded and checked by `systemd-analyze` before systemd sees it.
+
+**Impact:**
+- New files: `marketlab/alerts.py`, `marketlab/scheduling.py`, `marketlab/ui/views_risk.py`, `config/schedule.yaml`, `deploy/marketlab-alerts.{service,timer}`.
+- The home page's attention logic moved into `marketlab/ui/home.py`, so the page and the alerts share one implementation.
+- 33 new tests, 706 in all.
+- A mutation check made 21 deliberate breaks across the exposure limit, alert sending and the timer times; all 21 were caught (counted by command).
 

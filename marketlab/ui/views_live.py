@@ -226,10 +226,10 @@ def _connect(paths: da.Paths, open_: bool) -> None:
 
 def _workflow(paths: da.Paths) -> None:
     """The three separate steps from prices to a trade, each on its own page (PRODUCT_VISION.md section 11)."""
-    from marketlab.ui.views_home import _opportunities_now
+    from marketlab.ui.home import opportunities_now
 
     now = pd.Timestamp.now(tz="UTC")
-    waiting = _opportunities_now(paths.live_dir / "live.sqlite", now)
+    waiting = opportunities_now(paths.live_dir / "live.sqlite", now)
     steps = [
         ("1 · Market prices", "This page: is MT5 sending, is the market open, do live bars match the research "
                               "data.", None),

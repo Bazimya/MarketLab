@@ -1,0 +1,8 @@
+# How often MarketLab's background jobs run on the server (PRODUCT_VISION.md section 12).
+# Times are UTC. Change a value, then redeploy: the deploy rebuilds the server timers from this file
+# (marketlab/scheduling.py). Values that don't divide the hour or day evenly are refused.
+
+research_cycle_every_minutes: 30     # 10, 15, 20, 30, 60, 120, 180, 240, 360, 480, 720 or 1440
+opportunity_scan_every_minutes: 1    # 1, 2, 3 or 5 (an opportunity can only be used for 15 minutes)
+alert_check_every_minutes: 2         # 1, 2, 3, 5, 10, 15 or 30
+backup_time_utc: "02:30"             # daily backup (was 03:30 server time = 02:30 UTC in winter)

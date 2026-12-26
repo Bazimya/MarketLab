@@ -49,13 +49,18 @@ chown -R root:marketlab /opt/marketlab/app
 chmod -R u=rwX,g=rX,o= /opt/marketlab/app
 [ -f app/.env ] && chmod 640 app/.env
 cp app/deploy/marketlab-dashboard.service app/deploy/marketlab-feed.service /etc/systemd/system/
-cp app/deploy/marketlab-backup.service app/deploy/marketlab-backup.timer /etc/systemd/system/
-cp app/deploy/marketlab-opportunities.service app/deploy/marketlab-opportunities.timer /etc/systemd/system/
-cp app/deploy/marketlab-research.service app/deploy/marketlab-research.timer /etc/systemd/system/
+cp app/deploy/marketlab-backup.service app/deploy/marketlab-opportunities.service app/deploy/marketlab-research.service \
+   app/deploy/marketlab-alerts.service /etc/systemd/system/
+# Timers: their times come from config/schedule.yaml (marketlab/scheduling.py). Rendered first, then installed.
+timers=$(mktemp -d); trap 'rm -rf "$timers"' EXIT
+(cd app && ../venv/bin/python -m marketlab --config-dir config render-timers --templates deploy --out "$timers")
+for t in "$timers"/*.timer; do systemd-analyze calendar "$(sed -n 's/^OnCalendar=//p' "$t")" >/dev/null; done
+cp "$timers"/*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now marketlab-backup.timer >/dev/null 2>&1
 systemctl enable --now marketlab-opportunities.timer >/dev/null 2>&1
 systemctl enable --now marketlab-research.timer >/dev/null 2>&1
+systemctl enable --now marketlab-alerts.timer >/dev/null 2>&1
 systemctl enable --now marketlab-dashboard >/dev/null 2>&1
 systemctl enable --now marketlab-feed >/dev/null 2>&1
 systemctl restart marketlab-dashboard marketlab-feed

@@ -1,0 +1,38 @@
+# One alert check (docs/PRODUCT_VISION.md section 12). Started by marketlab-alerts.timer.
+# Installed to /etc/systemd/system/ by deploy/deploy_dashboard.sh.
+#
+# It reads MarketLab's records, decides what needs the owner (marketlab/ui/home.py) and, if an alert channel was
+# created on the Settings page, posts a short message to ntfy for each new item (marketlab/alerts.py). Messages carry
+# no prices, balances or account details. It is the only background job with network access, and only to send those
+# messages: it places no orders and has no broker connection.
+
+[Unit]
+Description=MarketLab alert check
+
+[Service]
+Type=oneshot
+User=marketlab
+Group=marketlab
+WorkingDirectory=/opt/marketlab/app
+Environment=HOME=/var/lib/marketlab
+Environment=MARKETLAB_DATA_ROOT=/var/lib/marketlab/data
+Environment=MARKETLAB_DB_PATH=/var/lib/marketlab/db/marketlab.sqlite
+Environment=MARKETLAB_REPORT_DIR=/var/lib/marketlab/reports
+Environment=MARKETLAB_LIVE_DIR=/var/lib/marketlab/live
+Environment=MARKETLAB_PUBLIC_URL=https://marketlab.kigalicoffeelab.online
+ExecStart=/opt/marketlab/venv/bin/python -m marketlab --log-dir /var/lib/marketlab/logs alerts-check
+Nice=10
+MemoryMax=1G
+TimeoutStartSec=2min
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/marketlab
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true

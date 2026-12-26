@@ -268,8 +268,9 @@ def _prepare(paths: da.Paths) -> None:
 
     limits, clock = scanner.account_limits(paths)
     book = j.Journal(paths.live_dir / op.LOG_FILE)
+    value = ap.position_value(t.entry_estimate or t.signal_close, t.lots, instrument)
     account = ap.account_check(book.trades(), result.now, clock, balance, t.loss_at_stop or 0.0, limits,
-                               instrument, costs)
+                               instrument, costs, new_value=value)
     _account_panel(account, limits)
     _decide(paths, o, t, account, result.now)
 
@@ -314,6 +315,9 @@ def _account_panel(a: AccountCheck, limits: Limits) -> None:
          "recorded in the journal, not closed"),
         ("Open risk", theme.money(a.open_risk), f"limit {theme.money(a.open_risk_limit)}"
          if a.open_risk_limit is not None else "limit not set"),
+        ("Exposure", f"{a.exposure_multiple:.1f}×" if a.exposure_multiple is not None else "—",
+         f"open positions with this one, limit {limits.max_exposure_multiple:g}× the balance"
+         if limits.max_exposure_multiple is not None else "limit not set"),
         ("Lost today", theme.money(-a.loss_today) if a.loss_today else theme.money(0), "closed trades, broker's day"),
         ("Room left today", room, f"daily limit {limits.daily_loss_limit_percent:g}%"
          if limits.daily_loss_limit_percent is not None else "daily limit not set"),

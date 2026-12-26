@@ -89,5 +89,5 @@ def account_limits(paths: da.Paths):
 
     config = load_config(paths.config_dir)
     a = config.research.account
-    return (Limits(a.daily_loss_limit_percent, a.max_open_risk_percent, a.max_open_positions),
+    return (Limits(a.daily_loss_limit_percent, a.max_open_risk_percent, a.max_open_positions, a.max_exposure_multiple),
             parse_server_timezone(config.sessions.broker_server_timezone))

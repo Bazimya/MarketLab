@@ -437,7 +437,68 @@ def page_settings(paths: da.Paths) -> None:
                 for name, value, kind, source in section["rows"]), unsafe_allow_html=True)
     theme.note("Settings are version-controlled files (config/). Changing one is a project decision: it is recorded in "
                "docs/DECISIONS.md, and the pass/fail rules are never changed after seeing results.")
+    _schedule(paths)
+    _alerts(paths)
     theme.note(f"Code version {status.get('git_commit') or 'unknown'} · settings fingerprint {status.get('config_hash')}")
+
+
+def _schedule(paths: da.Paths) -> None:
+    from marketlab.scheduling import ScheduleError, load_schedule
+
+    with st.container(border=True):
+        st.markdown("**Background jobs on the server**")
+        st.caption("How often MarketLab works by itself. Set in config/schedule.yaml (times in UTC); a redeploy applies "
+                   "a change to the server's timers.")
+        try:
+            schedule = load_schedule(paths.config_dir)
+        except ScheduleError as exc:
+            st.error(f"config/schedule.yaml can't be used: {exc}")
+            return
+        theme.rows([(name, theme.esc(when)) for name, when in schedule.describe()])
+
+
+def _alerts(paths: da.Paths) -> None:
+    from marketlab import alerts
+    from marketlab.live.opportunities import LOG_FILE
+
+    with st.container(border=True):
+        st.markdown("**Phone alerts (ntfy)**")
+        st.caption("MarketLab sends a short alert when something needs you: the live feed stops while the market is "
+                   "open, an opportunity waits for your decision, an open trade has no stop, an approved ticket isn't "
+                   "recorded, or research jobs fail. Alerts carry no prices, balances or account details. They go "
+                   "through ntfy.sh, a free public service: anyone who knows the channel name can read them, so it is "
+                   "long and random. Keep it private.")
+        info = alerts.channel_info(paths.live_dir)
+        if info:
+            st.markdown("**1.** Install the free **ntfy** app on your phone. **2.** Tap **+**, subscribe to this "
+                        "channel (server ntfy.sh):")
+            st.code(info["topic"], language=None)
+            st.caption(f"Created {info['created_at'][:16].replace('T', ' ')} UTC.")
+        elif not actions.actions_enabled():
+            theme.note("No alert channel yet.")
+        if not actions.actions_enabled():
+            return
+        left, right = st.columns(2)
+        if left.button("Replace the alert channel" if info else "Create an alert channel", key="alerts_create",
+                       help="A new random channel name. The old one stops receiving alerts."):
+            alerts.create_channel(paths.live_dir)
+            st.success("Channel created. Subscribe to it in the ntfy app, then send a test alert.")
+            st.rerun()
+        if info and right.button("Send a test alert", key="alerts_test"):
+            try:
+                alerts.send_test(paths.live_dir)
+            except Exception as exc:
+                st.error(f"The test alert could not be sent: {type(exc).__name__}. Check the server's internet "
+                         "connection and try again.")
+            else:
+                st.success("Test alert sent. It should arrive on your phone within a few seconds.")
+        live = paths.live_dir / LOG_FILE
+        if info and live.exists():
+            sent = alerts.AlertLog(live).entries(10)
+            if not sent.empty:
+                st.dataframe(pd.DataFrame({"When (UTC)": sent["at"].dt.strftime("%d %b %H:%M"),
+                                           "What": sent["event"], "Alert": sent["text"]}),
+                             hide_index=True, width="stretch")
 
 
 # --- holdout log ----------------------------------------------------------------------------------------------------------

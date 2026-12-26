@@ -26,7 +26,7 @@ from dotenv import load_dotenv  # noqa: E402
 from marketlab.ui import auth  # noqa: E402
 from marketlab.ui import data_access as da  # noqa: E402
 from marketlab.ui import theme  # noqa: E402
-from marketlab.ui import views_activity, views_analysis, views_glossary, views_home, views_insights, views_journal, views_live, views_opportunities, views_outcomes, views_proposals, views_research, views_research_centre, views_versions, views_workspace  # noqa: E402
+from marketlab.ui import views_activity, views_analysis, views_glossary, views_home, views_insights, views_journal, views_live, views_opportunities, views_outcomes, views_proposals, views_research, views_research_centre, views_risk, views_versions, views_workspace  # noqa: E402
 from marketlab.ui.common import DISCLAIMER  # noqa: E402
 
 # Settings file (default: the project's .env). The server's own environment always wins over the file.
@@ -77,7 +77,7 @@ def login_gate() -> bool:
 GROUPS = {
     "Today": (":material/home:", ["Dashboard", "Activity"]),
     "Market": (":material/candlestick_chart:", ["Live market", "Market analysis"]),
-    "Trading": (":material/swap_vert:", ["Trade opportunities", "My trades", "Trading results"]),
+    "Trading": (":material/swap_vert:", ["Trade opportunities", "Risk management", "My trades", "Trading results"]),
     "Research": (":material/science:", ["Research Centre", "Research overview", "Strategies", "Strategy versions",
                                         "Insights", "Improvement ideas", "Backtest", "Validation", "Results",
                                         "Experiments"]),
@@ -90,6 +90,7 @@ PAGES = {
     "Live market": views_live.page_live,
     "Market analysis": views_analysis.page_analysis,
     "Trade opportunities": views_opportunities.page_opportunities,
+    "Risk management": views_risk.page_risk,
     "My trades": views_journal.page_journal,
     "Trading results": views_outcomes.page_outcomes,
     "Research Centre": views_research_centre.page_research_centre,

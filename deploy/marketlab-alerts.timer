@@ -1,0 +1,11 @@
+# Checks for events that need the owner and sends phone alerts through ntfy, on the schedule in
+# config/schedule.yaml (default every 2 minutes). The deploy fills in OnCalendar (marketlab/scheduling.py).
+[Unit]
+Description=MarketLab alert check (schedule: config/schedule.yaml)
+
+[Timer]
+OnCalendar=@SCHEDULE@
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

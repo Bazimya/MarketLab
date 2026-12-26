@@ -1,10 +1,10 @@
-# Runs the trade-opportunity scan every minute, so every signal is recorded within about a minute of its bar
-# closing, whether or not anyone has the dashboard open.
+# Runs the trade-opportunity scan on the schedule in config/schedule.yaml (default every minute), so every signal is
+# recorded soon after its bar closes, whether or not anyone has the dashboard open. The deploy fills in OnCalendar.
 [Unit]
-Description=MarketLab trade-opportunity scan, every minute
+Description=MarketLab trade-opportunity scan (schedule: config/schedule.yaml)
 
 [Timer]
-OnCalendar=*-*-* *:*:20
+OnCalendar=@SCHEDULE@
 AccuracySec=5s
 
 [Install]

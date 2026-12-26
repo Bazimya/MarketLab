@@ -160,6 +160,10 @@ def _build_parser() -> argparse.ArgumentParser:
                              help="run one cycle of the continuous research engine (run by a server timer)")
     rc.add_argument("--max-jobs", type=int, default=None, help="at most this many jobs (default: the plan's limit)")
     commands.add_parser("research-status", help="what the research engine has done and what it will do next")
+    rt = commands.add_parser("render-timers", help="write the server timers with the times in config/schedule.yaml")
+    rt.add_argument("--templates", type=Path, default=PROJECT_ROOT / "deploy", help="folder with the timer templates")
+    rt.add_argument("--out", type=Path, required=True, help="folder to write the finished timers to")
+    commands.add_parser("alerts-check", help="send phone alerts for new events that need the owner (run by a timer)")
 
     pw = commands.add_parser("ui-password", help="set the dashboard password (only a hash is stored)")
     pw.add_argument("--env-file", type=Path, default=PROJECT_ROOT / ".env")
@@ -383,6 +387,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             state = "checks passed" if result.usable else "checks FAILED: " + " | ".join(result.problems)
             print(f"{result.now:%Y-%m-%d %H:%M:%S} UTC: {len(result.opportunities)} opportunity(ies) in the last 24 h, "
                   f"{result.new_records} new; {state}")
+        elif args.command == "render-timers":
+            from marketlab.scheduling import render_all
+
+            for name, when in render_all(args.templates, args.out, config_dir=args.config_dir).items():
+                print(f"{name}: {when}")
+        elif args.command == "alerts-check":
+            from marketlab import alerts
+            from marketlab.ui.data_access import Paths
+
+            print(alerts.run(Paths.from_environment()))
         elif args.command in ("research-cycle", "research-status"):
             return _run_research_command(args, config)
         elif args.command == "feed-serve":

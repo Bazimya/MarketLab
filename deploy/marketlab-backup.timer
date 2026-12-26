@@ -1,9 +1,10 @@
-# Daily MarketLab backup at 03:30 server time. Persistent: a run missed while the server was off happens at boot.
+# Daily MarketLab backup at the UTC time in config/schedule.yaml (default 02:30 UTC). The deploy fills in OnCalendar.
+# Persistent: a run missed while the server was off happens at boot.
 [Unit]
 Description=Daily MarketLab research backup
 
 [Timer]
-OnCalendar=*-*-* 03:30:00
+OnCalendar=@SCHEDULE@
 RandomizedDelaySec=10min
 Persistent=true
 

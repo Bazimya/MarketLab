@@ -28,7 +28,7 @@ ATHENS = parse_server_timezone("Europe/Athens")
 SIGNAL = pd.Timestamp("2026-12-28 07:45", tz="UTC")
 ENTRY = SIGNAL + pd.Timedelta(minutes=15)
 NOW = ENTRY + pd.Timedelta(minutes=3)
-LIMITS = Limits(3.5, 2.5, 2)
+LIMITS = Limits(3.5, 2.5, 2, 20)
 LATER = pd.Timestamp("2026-12-29 12:00", tz="UTC")   # when the journal entries are typed
 
 
@@ -151,7 +151,7 @@ def test_approval_is_refused_on_any_ticket_or_account_refusal(models, tmp_path: 
         log.approve(late, _clear_account(models, late), ENTRY + pd.Timedelta(minutes=20))
     t = _ticket(models)
     instrument, costs, _ = models
-    full = ap.account_check(pd.DataFrame(), NOW, ATHENS, 10_000.0, t.loss_at_stop, Limits(3.5, 0.5, 2),
+    full = ap.account_check(pd.DataFrame(), NOW, ATHENS, 10_000.0, t.loss_at_stop, Limits(3.5, 0.5, 2, 20),
                             instrument, costs)
     with pytest.raises(ap.DecisionRefused, match="Open risk would be 101.00"):
         log.approve(t, full, NOW)
@@ -238,3 +238,13 @@ def test_approving_cannot_reach_a_broker_or_the_network(module: str) -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert not imported & NETWORK, imported & NETWORK
+
+
+def test_position_value_and_open_exposure_hand_calculated(models, tmp_path: Path) -> None:
+    instrument, costs, _ = models
+    # 2,100.00 / 0.01 x 1.00 USD x 0.20 lots = 42,000 USD = 2,100 x 100 oz x 0.20.
+    assert ap.position_value(2100.0, 0.20, instrument) == pytest.approx(42_000.0)
+    book = j.Journal(tmp_path / "live.sqlite")
+    _record(book, models)                                           # long 0.20 at 2000.31: 40,006.20
+    c = ap.account_check(book.trades(), NOW, ATHENS, 10_000.0, 101.0, LIMITS, instrument, costs, new_value=40_006.2)
+    assert c.exposure == pytest.approx(80_012.4) and c.exposure_multiple == pytest.approx(8.00124)
