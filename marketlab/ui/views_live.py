@@ -112,6 +112,35 @@ def _status_panel(paths: da.Paths, tick: float) -> None:
                 ("Broker's quote time", theme.esc(_when(status.quote_time))),
                 ("Symbol in MT5", theme.esc(status.broker_symbol or "—")),
                 ("Counts as live for", f"{FRESH_SECONDS} seconds after each update")])
+    _terminals(store)
+
+
+SCRIPT_VERSION = "1.10"
+
+
+def _version(text: str | None) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in (text or "0").split("."))
+    except ValueError:
+        return (0,)
+
+
+def _terminals(store: LiveStore) -> None:
+    now = pd.Timestamp.now(tz="UTC")
+    sent = store.sources(now - pd.Timedelta(days=7))
+    if sent.empty:
+        return
+    rows = []
+    for _, r in sent.iterrows():
+        age = (now - r["last"]).total_seconds()
+        state = "sending" if age <= FRESH_SECONDS else f"last sent {_when(r['last'])}"
+        rows.append((theme.esc(r["source"] or "unnamed (script before 1.10)"),
+                     theme.esc(f"{state}; script {r['script_version'] or '?'}")))
+    st.markdown("**MT5 terminals sending to MarketLab (last 7 days)**")
+    theme.rows(rows)
+    if any(_version(v) < _version(SCRIPT_VERSION) for v in sent["script_version"]):
+        theme.note(f"A terminal runs a script older than {SCRIPT_VERSION}: download the new script below and "
+                   "replace it in MT5 to get the economic calendar and the terminal's name.")
 
 
 def _chart(store: LiveStore) -> None:

@@ -61,9 +61,15 @@ def _market_at_signals(paths: da.Paths, found: list[op.Opportunity]) -> dict[int
     return out
 
 
-def _market_lines(o: op.Opportunity, intel: it.Intelligence) -> list[str]:
+def _market_lines(o: op.Opportunity, intel: it.Intelligence, calendar: pd.DataFrame | None = None) -> list[str]:
     lines = [f"Market condition at the signal: {intel.condition.label}. " + " ".join(intel.condition.reasons),
              f"Session: {intel.session}."]
+    if calendar is not None:
+        near = it.news_near(calendar, o.entry_time)
+        lines.append(("High-importance news within 30 minutes of the research entry: " + "; ".join(
+            f"{e['name']} ({e['currency']}) at {e['time_utc']:%H:%M} UTC" for _, e in near.iterrows()) + ". Prices "
+            "can jump around news, and a stop can fill worse than planned.") if not near.empty else
+            "No high-importance news within 30 minutes of the research entry (MT5 calendar).")
     if o.target is not None:
         way = it.in_the_way(intel.levels, o.signal_close, o.target)
         lines.append("Key levels between the signal close and the target: " + "; ".join(
@@ -73,7 +79,7 @@ def _market_lines(o: op.Opportunity, intel: it.Intelligence) -> list[str]:
 
 
 def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, quote: tuple | None,
-          intel: it.Intelligence | None = None) -> None:
+          intel: it.Intelligence | None = None, calendar: pd.DataFrame | None = None) -> None:
     state = o.state(now)
     side = "BUY" if o.direction == "long" else "SELL"
     standing_text, standing_style = _standing_line(s)
@@ -104,7 +110,7 @@ def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, qu
             st.write(o.explanation)
         if intel is not None:
             with st.expander("The market at the signal"):
-                for line in _market_lines(o, intel):
+                for line in _market_lines(o, intel, calendar):
                     st.markdown(f"- {theme.esc(line)}")
                 st.caption("Context only: the strategy's frozen rules don't use these levels or the condition, and "
                            "MarketLab has not tested whether they change the outcome.")
@@ -146,9 +152,10 @@ def page_opportunities(paths: da.Paths) -> None:
             theme.note("No approved strategy has signalled on live bars in the last 24 hours. MLH-1 and MLH-2 decide "
                        "in the London morning; MLH-3 between its window times. Weekends and holidays have none.")
         context = _market_at_signals(paths, result.opportunities)
+        calendar = store.calendar() if store.calendar_delivered_at() is not None else None
         for i, o in enumerate(result.opportunities):
             _card(o, standings.get(o.strategy, op.Standing(None, "never tested")), result.now, result.usable, quote,
-                  context.get(i))
+                  context.get(i), calendar)
 
     _live_part()
     _prepare(paths)

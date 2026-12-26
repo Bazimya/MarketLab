@@ -300,6 +300,9 @@ def test_live_market_page_key_status_and_agreement(monkeypatch, tmp_path: Path, 
     assert not at.exception, at.exception
     assert any("Market: LIVE" in m.value for m in at.markdown)
     assert any("Agreement check: PASS" in m.value and "30 of 30" in m.value for m in at.markdown)
+    text = " ".join(m.value for m in at.markdown)
+    assert "MT5 terminals sending" in text and "unnamed (script before 1.10)" in text
+    assert "older than 1.10" in text                                             # the test messages carry no version
 
     store.accept_message(message(bars.iloc[30:32], bump=1.0), clock)        # two bars that differ from the data
     at.run()
@@ -326,6 +329,8 @@ def test_market_analysis_page_not_live_then_live(monkeypatch, tmp_path: Path, re
     timeframes = next(f for f in frames if "Timeframe" in f.columns)
     assert list(timeframes["Timeframe"]) == ["15 minutes", "1 hour", "4 hours", "Daily"]
     assert any("Market condition:" in h.value for h in at.subheader)
+    assert any("Economic calendar" in h.value for h in at.subheader)
+    assert any("Not received yet" in m.value for m in at.markdown)              # no feed, no calendar
     table = next(f for f in frames if "Past trades" in f.columns)
     assert set(table["Strategy"]) == {"MLH-2"} and len(table) == 5
     assert table["Past trades"].sum() > 0
@@ -335,14 +340,21 @@ def test_market_analysis_page_not_live_then_live(monkeypatch, tmp_path: Path, re
     start = pd.Timestamp(now).floor("15min") - pd.Timedelta(hours=2)
     rows = [[int((start + pd.Timedelta(minutes=15 * i)).value // 10**9), 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]
             for i in range(4)]
+    soon = int(now.timestamp()) + 3 * 3600
+    event = {"id": 7, "event": 840030016, "time": soon, "mode": "CALENDAR_TIMEMODE_DATETIME",
+             "importance": "CALENDAR_IMPORTANCE_HIGH", "currency": "USD", "name": "Nonfarm Payrolls",
+             "actual": None, "forecast": 165.0, "previous": 150.0, "revision": 0}
     for bid, sent in ((2100.1, []), (2100.4, rows)):                           # the price moved between messages
         LiveStore(live_dir / "live.sqlite").accept_message(
-            {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": sent,
+            {"version": 1, "script_version": "1.10", "source": "mac", "symbol": "XAUUSD.m", "timeframe": "M15",
+             "bars": sent, "calendar": [event],
              "quote": {"bid": bid, "ask": bid + 0.2, "server_time": int(now.timestamp()) - 5}},
             parse_server_timezone("Etc/UTC"))
     at.run()
     assert not at.exception, at.exception
     assert any("Market: LIVE" in m.value for m in at.markdown)
+    cal = next(d.value for d in at.dataframe if "Event" in d.value.columns)
+    assert list(cal["Event"]) == ["Nonfarm Payrolls"] and list(cal["Forecast"]) == ["165"]
     assert any("no bars, not filled in" in m.value for m in at.markdown)        # 2025 to now: reported gap
     assert any(">4<" in m.value or "4</span>" in m.value for m in at.markdown)   # 4 live bars added
 

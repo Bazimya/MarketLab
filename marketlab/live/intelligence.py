@@ -456,3 +456,31 @@ def in_the_way(found: list[Level], entry: float, target: float) -> list[Level]:
     An explanation only; approved strategies' rules don't use it."""
     low, high = sorted((entry, target))
     return sorted([l for l in found if low < l.price < high], key=lambda l: abs(l.price - entry))
+
+
+# --- economic calendar (from MT5, script 1.10+) ------------------------------------------------------------------------
+
+NEWS_MINUTES = 30             # a high-importance event this close to an entry is mentioned on the opportunity
+
+
+def upcoming_events(calendar: pd.DataFrame, now: pd.Timestamp, ahead_hours: int = 48,
+                    back_hours: int = 12) -> pd.DataFrame:
+    """Moderate and high importance events from `back_hours` ago to `ahead_hours` ahead, by time. Events whose
+    time could not be converted (a daylight-saving change) are left out; the page says how many."""
+    if calendar.empty:
+        return calendar
+    t = calendar["time_utc"]
+    keep = (calendar["importance"].isin(["moderate", "high"]) & t.notna()
+            & (t >= now - pd.Timedelta(hours=back_hours)) & (t <= now + pd.Timedelta(hours=ahead_hours)))
+    return calendar[keep].sort_values("time_utc").reset_index(drop=True)
+
+
+def news_near(calendar: pd.DataFrame, moment: pd.Timestamp, minutes: int = NEWS_MINUTES) -> pd.DataFrame:
+    """High-importance events within `minutes` before or after `moment` (only those with an exact time)."""
+    if calendar.empty:
+        return calendar
+    t = calendar["time_utc"]
+    window = pd.Timedelta(minutes=minutes)
+    keep = ((calendar["importance"] == "high") & (calendar["time_mode"] == "exact") & t.notna()
+            & (t >= moment - window) & (t <= moment + window))
+    return calendar[keep].sort_values("time_utc").reset_index(drop=True)

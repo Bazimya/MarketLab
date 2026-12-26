@@ -120,6 +120,35 @@ def _levels(intel: it.Intelligence) -> None:
                "before; MarketLab has not tested whether they matter in future.")
 
 
+def _calendar(store, now: pd.Timestamp) -> None:
+    st.subheader("Economic calendar")
+    delivered = store.calendar_delivered_at() if store is not None else None
+    if delivered is None:
+        theme.note("Not received yet. It comes from MT5's own calendar once the MarketLab script in MT5 is version "
+                   "1.10 or later (download it on the Live market page).")
+        return
+    cal = store.calendar()
+    events = it.upcoming_events(cal, now)
+    unknown = int(cal["time_utc"].isna().sum())
+    if events.empty:
+        theme.note("No moderate or high importance events from 12 hours ago to 48 hours ahead.")
+    else:
+        def value(x):
+            return "—" if pd.isna(x) else f"{x:g}"
+        st.dataframe(pd.DataFrame({
+            "Time (UTC)": events["time_utc"].dt.strftime("%a %d %b %H:%M"),
+            "London": events["time_utc"].dt.tz_convert("Europe/London").dt.strftime("%H:%M"),
+            "Currency": events["currency"], "Event": events["name"], "Importance": events["importance"],
+            "Time is": events["time_mode"], "Actual": events["actual"].map(value),
+            "Forecast": events["forecast"].map(value), "Previous": events["previous"].map(value),
+        }), hide_index=True, width="stretch")
+    st.caption(f"From MT5's economic calendar (MetaQuotes), sent by your terminal; last received "
+               f"{delivered:%d %b %H:%M} UTC. Shown as received; values are in the calendar's own units. "
+               "High-importance events often move gold sharply, but MarketLab's strategies don't use the calendar "
+               "and it has not been tested as a filter."
+               + (f" {unknown} event(s) fell in a daylight-saving clock change and are not shown." if unknown else ""))
+
+
 def page_analysis(paths: da.Paths) -> None:
     theme.page_header("Market analysis", "Today's gold market measured exactly as the research measures it: trend, "
                                          "volatility, structure, key levels and time. A description, not a trade "
@@ -160,6 +189,7 @@ def page_analysis(paths: da.Paths) -> None:
         _condition(intel)
         _timeframes(intel)
         _levels(intel)
+    _calendar(store, pd.Timestamp.now(tz="UTC"))
     _daily_chart(joined.bars)
     _context_table(paths, snap)
 

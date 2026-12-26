@@ -20,11 +20,11 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | M5: validation and verdict | **Verdicts exist.** MLH-1: validation FAIL. MLH-2: validation PASS (weak), final holdout INCONCLUSIVE (that holdout is now used). MLH-3: validation INCONCLUSIVE (losing). 2020–2022 out-of-sample check: **all three FAIL**. Verdicts are recorded in the experiment database |
 | Final holdout | Old holdout (2026-02-17 to 2026-12-22) retired as contaminated. New holdout **2026-12-23 to 2027-06-30** is the live forward test; strategies stay frozen and live results stay sealed until it ends |
 | Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis with timeframes, levels and market condition, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
-| Live feed | Working when MT5 runs on the owner's Mac. **Stalled since 2026-12-24** (holiday and weekend market closure); MT5 and the feed script must be restarted when the market reopens |
+| Live feed | Working when MT5 runs on the owner's Mac (connected on 2026-12-26; the market is closed until Sunday 23:00 UTC). Script 1.10 adds MT5's economic calendar and a terminal name; the owner must install it. A second feed from MT5 on the server **could not be made to run** (MT5's copy protection refuses Wine; see "Owner decisions 1A, 2A + 2B and 3A") |
 | Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
-| Tests | 601 passing (2026-12-26) |
+| Tests | 621 passing (2026-12-26) |
 | Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4 |
-| Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); decide on turning off root password logins on the server (see "Dashboard deployment on the owner's VPS") |
+| Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); install feed script 1.10 in MT5 (it adds the calendar); choose an option for a feed while the Mac is off (keep the Mac awake, a paid Windows VPS, or more investigation). Root password logins on the server were **turned off on 2026-12-26** (owner decision 3A) |
 
 ---
 
@@ -1566,3 +1566,41 @@ The warning is also kept in each newly recorded opportunity's research basis (fo
 - Showing levels as buy or sell zones. Rejected: they are untested.
 
 **Impact:** New module `marketlab/live/intelligence.py`. Changed pages: Live market (status banner), Market analysis (condition, timeframes, levels, session) and Trade opportunities (status banner and a "The market at the signal" panel). Three page tests now look for the new banner wording and send a price that changes, as an open market does. The opportunity scan's own data checks are unchanged. On a closed market they can still say "passed", but no new bars arrive, so no signal can appear. No research data, strategy, verdict or criterion changed.
+
+---
+
+### Decision: Owner decisions 1A, 2A + 2B and 3A: calendar from MT5, two price feeds, server key-only logins
+
+**Date:** 2026-12-26
+
+**Decision:** The owner chose "go with your recommendations, but on 2 do both, since my Mac might not always be on". That means: 1A (MT5's own economic calendar), 2A and 2B (keep the Mac feed and add MT5 on the server) and 3A (server logins with key files only).
+
+1. **3A, done and verified.** `/etc/ssh/sshd_config.d/01-marketlab-keys-only.conf` sets `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and `PermitRootLogin prohibit-password`.
+   - It sorts before cloud-init's file, which had turned passwords on. `sshd -T` now shows `passwordauthentication no`.
+   - A new key login works, and a password attempt is refused ("Permission denied (publickey)").
+   - The hosting provider's web console is unaffected.
+2. **1A, built.** MarketLab feed script **1.10** (`deploy/mt5/MarketLabFeed.mq5`). Every 10 minutes it also sends MT5's economic calendar (MetaQuotes) for the chosen currencies (default USD): moderate and high importance, from yesterday to a week ahead. It also sends a terminal name (`FeedSource`, for example "mac" or "server"). It still has no trading code.
+   - **Storage:** the receiver checks each event and converts its server time to UTC. It stores each version once, in the append-only table `calendar_values` (never changed or deleted). A revision, such as a published actual value or a changed forecast, is stored as a new version. A bad event is refused alone, and the prices in the same message are kept. A bad terminal name refuses the message.
+   - **Old databases:** they get two new receipt columns (`source`, `calendar_sent`) automatically.
+   - **Pages:** Market analysis shows the events from 12 hours ago to 48 hours ahead. Each opportunity card says whether high-importance news falls within 30 minutes of the research entry. The Live market page lists the terminals sending and flags scripts older than 1.10.
+   - **Integrity:** the calendar is shown as received. Strategies don't use it, and it has not been tested as a filter.
+   - **Tests:** 20 new tests (18 for the feed, 2 for the calendar helpers). A mutation check of 10 protections: one survived at first (replacing a stored copy instead of ignoring it, which would move its first-arrival time), and the test was strengthened.
+   - **Not yet verified:** the script could not be compiled here. It must compile in MT5 on the Mac, and the first real calendar delivery must be checked.
+3. **2A, unchanged.** The Mac feed keeps working as before.
+4. **2B, attempted; not working.** MT5 would not run on the server under Wine. What was done and found:
+   - Separate `mt5` system user. Virtual screen (Xvfb), protected with an access cookie: tested, and other users such as `marketlab` are refused.
+   - The official installer from MetaQuotes' download site was used, and its code signature was verified (MetaQuotes Ltd, "Succeeded").
+   - With Ubuntu's Wine 9.0, MT5 installed, but the terminal stopped with "A debugger has been found running in your system".
+   - With WineHQ's official Wine 11.0 (WineHQ apt repository added), the installer itself stopped with the same message.
+   - Two common fixes didn't help: removing Wine's crash-debugger registry entry, and setting Windows 10.
+   - The attempt was stopped there instead of guessing further on the production server. MT5 processes are stopped and `mt5-display` is disabled. The MarketLab services were unaffected.
+   - Left in place, inactive: the WineHQ packages and repository, Xvfb, x11vnc, ImageMagick, osslsigncode and the `mt5` user. Removing them is a one-line step if the owner prefers.
+
+**Reason:** These were the owner's choices. The calendar comes from the trading platform the owner already uses, so no new service or cost is needed. Key-only logins stop password-guessing attacks before any broker login goes onto the server.
+
+**Alternatives for 2B, for the owner:**
+- (a) Keep the Mac awake while the market is open: in System Settings > Battery (or Energy), "Prevent automatic sleeping when the display is off". This is free.
+- (b) A small Windows VPS for MT5. It runs MT5 natively, which is the most reliable option, but costs money every month.
+- (c) Investigate further on this server: other Wine builds, CPU or virtualisation settings. Uncertain to work.
+
+**Impact:** Script 1.10 and the receiver accept the new fields; old 1.00 scripts keep working unchanged. The server's SSH settings changed. 2B is not working.

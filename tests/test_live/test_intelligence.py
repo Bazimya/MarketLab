@@ -342,3 +342,26 @@ def test_price_change_time_on_an_empty_store(tmp_path) -> None:
     from marketlab.live.feed import LiveStore
 
     assert LiveStore(tmp_path / "live.sqlite").price_changed_at() is None
+
+
+def _calendar(rows) -> pd.DataFrame:
+    """rows: (time UTC or None, importance, mode, name)."""
+    return pd.DataFrame([{"value_id": i + 1, "time_utc": pd.Timestamp(t, tz=UTC) if t else pd.NaT, "importance": imp,
+                          "time_mode": mode, "name": name, "currency": "USD"} for i, (t, imp, mode, name) in
+                         enumerate(rows)]).astype({"time_utc": "datetime64[ns, UTC]"})
+
+
+def test_upcoming_events_window_and_importance() -> None:
+    cal = _calendar([("2026-12-02 01:00", "high", "exact", "too old"), ("2026-12-02 04:00", "high", "exact", "recent"),
+                     ("2026-12-03 15:00", "moderate", "exact", "ahead"), ("2026-12-03 16:00", "low", "exact", "low"),
+                     ("2026-12-04 16:01", "high", "exact", "too far"), (None, "high", "exact", "no time")])
+    now = pd.Timestamp("2026-12-02 16:00", tz=UTC)
+    assert list(it.upcoming_events(cal, now)["name"]) == ["recent", "ahead"]
+
+
+def test_news_near_an_entry_is_high_importance_with_an_exact_time_only() -> None:
+    cal = _calendar([("2026-12-02 13:30", "high", "exact", "payrolls"), ("2026-12-02 13:30", "moderate", "exact", "m"),
+                     ("2026-12-02 13:30", "high", "all day", "holiday"), ("2026-12-02 14:31", "high", "exact", "late")])
+    assert list(it.news_near(cal, pd.Timestamp("2026-12-02 14:00", tz=UTC))["name"]) == ["payrolls"]
+    assert list(it.news_near(cal, pd.Timestamp("2026-12-02 13:00", tz=UTC))["name"]) == ["payrolls"]   # 30 min, inclusive
+    assert it.news_near(cal, pd.Timestamp("2026-12-02 12:59", tz=UTC)).empty

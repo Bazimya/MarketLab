@@ -286,3 +286,101 @@ def test_limiter_caps_requests_and_expires_the_lockout() -> None:
     fresh = Limiter()
     assert all(fresh.allow(now=0.0) for _ in range(120)) and not fresh.allow(now=0.0)
     assert fresh.allow(now=61.0)
+
+
+# --- terminal name and economic calendar (script 1.10) ---------------------------------------------------------------
+
+
+def _event(value_id=101, time="2026-12-24 15:30", actual=None, forecast=165.0, previous=150.0, **extra) -> dict:
+    ev = {"id": value_id, "event": 840030016, "time": _server_seconds(time), "mode": "CALENDAR_TIMEMODE_DATETIME",
+          "importance": "CALENDAR_IMPORTANCE_HIGH", "currency": "USD", "name": "Nonfarm Payrolls",
+          "actual": actual, "forecast": forecast, "previous": previous, "revision": 0}
+    ev.update(extra)
+    return ev
+
+
+def test_calendar_event_is_stored_in_utc(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    receipt = store.accept_message(_message([], calendar=[_event()], source="mac"), ATHENS, now=NOW)
+    assert receipt.calendar_stored == 1 and not receipt.refused
+    cal = store.calendar()
+    assert len(cal) == 1
+    row = cal.iloc[0]
+    # 15:30 on the Athens server clock in December (UTC+2) = 13:30 UTC.
+    assert row["time_utc"] == pd.Timestamp("2026-12-24 13:30", tz="UTC")
+    assert (row["importance"], row["time_mode"], row["currency"]) == ("high", "exact", "USD")
+    assert pd.isna(row["actual"]) and row["forecast"] == 165.0 and row["source"] == "mac"
+    assert store.calendar_delivered_at() == pd.Timestamp(NOW)
+
+
+def test_an_unchanged_event_is_stored_once_and_a_revision_is_a_new_version(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    for k in range(3):                                                  # the same version, sent again later
+        store.accept_message(_message([], calendar=[_event()]), ATHENS, now=NOW + pd.Timedelta(minutes=10 * k))
+    assert store.calendar().iloc[0]["received_at"] == pd.Timestamp(NOW)   # first arrival kept, never replaced
+    later = NOW + pd.Timedelta(hours=2)
+    receipt = store.accept_message(_message([], calendar=[_event(actual=210.0)]), ATHENS, now=later)
+    assert receipt.calendar_stored == 1
+    with sqlite3.connect(tmp_path / "live.sqlite") as conn:
+        assert conn.execute("SELECT COUNT(*) FROM calendar_values").fetchone()[0] == 2
+    latest = store.calendar().iloc[0]
+    assert latest["actual"] == 210.0 and latest["received_at"] == pd.Timestamp(later)
+
+
+def test_stored_calendar_versions_can_not_be_changed_or_deleted(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.accept_message(_message([], calendar=[_event()]), ATHENS, now=NOW)
+    with sqlite3.connect(tmp_path / "live.sqlite") as conn:
+        with pytest.raises(sqlite3.IntegrityError, match="never changed"):
+            conn.execute("UPDATE calendar_values SET actual = 1")
+        with pytest.raises(sqlite3.IntegrityError, match="never deleted"):
+            conn.execute("DELETE FROM calendar_values")
+
+
+@pytest.mark.parametrize("bad,reason", [
+    ({"importance": "VERY_HIGH"}, "importance"), ({"mode": "SOMETIME"}, "time mode"), ({"currency": "usd"}, "currency"),
+    ({"name": ""}, "name"), ({"actual": "210K"}, "actual"), ({"id": 0}, "positive"), ({"event": None}, "event"), ({"revision": -1}, "positive")])
+def test_a_bad_calendar_event_is_refused_alone(tmp_path: Path, bad, reason) -> None:
+    store = _store(tmp_path)
+    receipt = store.accept_message(_message([_bar("2026-12-24 13:30")], calendar=[_event(**bad), _event(102)]),
+                                   ATHENS, now=NOW)
+    assert receipt.stored == 1 and receipt.calendar_stored == 1          # the bar and the good event are kept
+    assert len(receipt.refused) == 1 and reason in receipt.refused[0] and "calendar event 0" in receipt.refused[0]
+
+
+def test_an_oversized_calendar_is_refused_but_prices_are_kept(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    receipt = store.accept_message(_message([_bar("2026-12-24 13:30")], calendar=[_event(i + 1) for i in range(501)]),
+                                   ATHENS, now=NOW)
+    assert receipt.stored == 1 and receipt.calendar_stored == 0 and "at most 500" in receipt.refused[0]
+
+
+@pytest.mark.parametrize("source", ["Mac", "my mac", "x" * 21, 5])
+def test_a_bad_terminal_name_refuses_the_message(tmp_path: Path, source) -> None:
+    with pytest.raises(FeedRejected, match="source"):
+        _store(tmp_path).accept_message(_message([], source=source), ATHENS, now=NOW)
+
+
+def test_two_terminals_feed_together(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.accept_message(_message([_bar("2026-12-24 13:30")], source="mac"), ATHENS, now=NOW)
+    receipt = store.accept_message(_message([_bar("2026-12-24 13:30")], source="server"), ATHENS,
+                                   now=NOW + pd.Timedelta(seconds=2))
+    assert receipt.duplicates == 1 and receipt.conflicts == 0           # the same broker bar from both
+    sources = store.sources(pd.Timestamp(NOW) - pd.Timedelta(minutes=1))
+    assert list(sources["source"]) == ["server", "mac"] and list(sources["messages"]) == [1, 1]
+    assert store.calendar_delivered_at() is None                       # neither sent a calendar
+
+
+def test_an_old_database_gets_the_new_receipt_columns(tmp_path: Path) -> None:
+    path = tmp_path / "live.sqlite"
+    with sqlite3.connect(path) as conn:                                 # receipts as script 1.00 databases have it
+        conn.execute("CREATE TABLE receipts (receipt_id INTEGER PRIMARY KEY AUTOINCREMENT, received_at TEXT NOT NULL, "
+                     "symbol TEXT NOT NULL, broker_symbol TEXT NOT NULL, quote_time_utc TEXT, bid REAL, ask REAL, "
+                     "bars_sent INTEGER NOT NULL, bars_stored INTEGER NOT NULL, bars_refused INTEGER NOT NULL, "
+                     "script_version TEXT NOT NULL DEFAULT '')")
+        conn.execute("INSERT INTO receipts (received_at, symbol, broker_symbol, bars_sent, bars_stored, bars_refused) "
+                     "VALUES ('2026-12-24T11:00:00Z', 'XAUUSD', 'XAUUSD.m', 0, 0, 0)")
+    store = LiveStore(path)
+    store.accept_message(_message([], source="mac"), ATHENS, now=NOW)
+    assert list(store.sources(pd.Timestamp("2026-12-24", tz="UTC"))["source"]) == ["mac", ""]

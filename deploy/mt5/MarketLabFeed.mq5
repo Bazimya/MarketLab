@@ -4,7 +4,10 @@
 //| (no OrderSend, no CTrade, no position functions) and never sends |
 //| account details. It sends, every few seconds:                    |
 //|   - the current bid and ask, with the broker's server time,      |
-//|   - the latest COMPLETED 15-minute bars of the chart's symbol.   |
+//|   - the latest COMPLETED 15-minute bars of the chart's symbol,   |
+//|   - every 10 minutes, MT5's own economic calendar (MetaQuotes)  |
+//|     for the chosen currencies, moderate and high importance,    |
+//|     from yesterday to a week ahead (version 1.10 and later).     |
 //|                                                                  |
 //| Setup (once):                                                    |
 //|  1. MT5 > Tools > Options > Expert Advisors: tick "Allow         |
@@ -13,21 +16,28 @@
 //|  2. Open MetaEditor (F4), File > Open this file, press Compile.  |
 //|  3. Open an XAUUSD.m chart, drag "MarketLabFeed" from Navigator > |
 //|     Expert Advisors onto it, paste your feed key (from the       |
-//|     MarketLab "Live market" page) into FeedKey, press OK.        |
+//|     MarketLab "Live market" page) into FeedKey, set FeedSource   |
+//|     to a short name for this computer ("mac", "server"), OK.     |
 //| The Experts tab shows each delivery's result.                    |
 //+------------------------------------------------------------------+
 #property copyright "MarketLab"
-#property version   "1.00"
+#property version   "1.10"
 
 input string FeedUrl         = "https://marketlab.kigalicoffeelab.online/feed/v1/bars";
 input string FeedKey         = "";      // paste the key from MarketLab's Live market page
 input int    IntervalSeconds = 5;       // how often to send (seconds)
 input int    BackfillBars    = 1000;    // completed M15 bars sent on the first delivery (about 2 weeks)
 input int    RecentBars      = 4;       // completed M15 bars sent on every later delivery
+input string FeedSource      = "mac";   // a short name for this terminal: lowercase letters, digits, - or _
+input bool   SendCalendar    = true;    // also send MT5's economic calendar
+input string CalendarCurrencies = "USD"; // comma-separated, e.g. "USD,EUR"
+input int    CalendarMinutes = 10;      // how often to send the calendar (minutes)
 
-const string SCRIPT_VERSION = "1.00";
-bool g_backfilled = false;
-int  g_failures   = 0;
+const string SCRIPT_VERSION = "1.10";
+const int    MAX_EVENTS     = 400;
+bool     g_backfilled   = false;
+int      g_failures     = 0;
+datetime g_calendarSent = 0;
 
 int OnInit()
   {
@@ -36,9 +46,11 @@ int OnInit()
       Print("MarketLabFeed: paste your feed key from MarketLab (Live market page) into the FeedKey setting.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   if(IntervalSeconds < 2 || BackfillBars < 1 || BackfillBars > 2000 || RecentBars < 1 || RecentBars > 50)
+   if(IntervalSeconds < 2 || BackfillBars < 1 || BackfillBars > 2000 || RecentBars < 1 || RecentBars > 50
+      || CalendarMinutes < 1 || StringLen(FeedSource) < 1 || StringLen(FeedSource) > 20)
      {
-      Print("MarketLabFeed: IntervalSeconds >= 2, BackfillBars 1..2000, RecentBars 1..50.");
+      Print("MarketLabFeed: IntervalSeconds >= 2, BackfillBars 1..2000, RecentBars 1..50, CalendarMinutes >= 1, "
+            "FeedSource 1..20 characters.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    EventSetTimer(IntervalSeconds);
@@ -70,6 +82,53 @@ string Escape(const string text)
    return out;
   }
 
+string CalendarNumber(const long raw)
+  {
+   if(raw == LONG_MIN)
+      return "null";                            // no value published (yet)
+   return DoubleToString((double)raw / 1000000.0, 6);
+  }
+
+// MT5's economic calendar for the chosen currencies: moderate and high importance, yesterday to a week ahead.
+// Times are the broker's server time, like the bars. Returns "" if the calendar is unavailable.
+string CalendarJson()
+  {
+   datetime now = TimeTradeServer();
+   string currencies[];
+   int n = StringSplit(CalendarCurrencies, ',', currencies);
+   string out = "";
+   int count = 0;
+   for(int c = 0; c < n && count < MAX_EVENTS; c++)
+     {
+      string currency = currencies[c];
+      StringTrimLeft(currency);
+      StringTrimRight(currency);
+      if(StringLen(currency) != 3)
+         continue;
+      MqlCalendarValue values[];
+      int got = CalendarValueHistory(values, now - 86400, now + 7 * 86400, NULL, currency);
+      for(int i = 0; i < got && count < MAX_EVENTS; i++)
+        {
+         MqlCalendarEvent ev;
+         if(!CalendarEventById(values[i].event_id, ev))
+            continue;
+         if(ev.importance != CALENDAR_IMPORTANCE_MODERATE && ev.importance != CALENDAR_IMPORTANCE_HIGH)
+            continue;
+         if(count > 0)
+            out += ",";
+         out += "{\"id\":" + IntegerToString((long)values[i].id) + ",\"event\":" + IntegerToString((long)ev.id)
+                + ",\"time\":" + IntegerToString((long)values[i].time) + ",\"mode\":\"" + EnumToString(ev.time_mode)
+                + "\",\"importance\":\"" + EnumToString(ev.importance) + "\",\"currency\":\"" + currency
+                + "\",\"name\":\"" + Escape(ev.name) + "\",\"actual\":" + CalendarNumber(values[i].actual_value)
+                + ",\"forecast\":" + CalendarNumber(values[i].forecast_value)
+                + ",\"previous\":" + CalendarNumber(values[i].prev_value)
+                + ",\"revision\":" + IntegerToString(values[i].revision) + "}";
+         count++;
+        }
+     }
+   return out;
+  }
+
 void SendPrices()
   {
    int wanted = g_backfilled ? RecentBars : BackfillBars;
@@ -85,8 +144,11 @@ void SendPrices()
    MqlTick tick;
    bool haveTick = SymbolInfoTick(_Symbol, tick);
 
-   string body = "{\"version\":1,\"script_version\":\"" + SCRIPT_VERSION + "\",\"symbol\":\"" + Escape(_Symbol)
-                 + "\",\"timeframe\":\"M15\",";
+   string body = "{\"version\":1,\"script_version\":\"" + SCRIPT_VERSION + "\",\"source\":\"" + Escape(FeedSource)
+                 + "\",\"symbol\":\"" + Escape(_Symbol) + "\",\"timeframe\":\"M15\",";
+   bool withCalendar = SendCalendar && TimeLocal() - g_calendarSent >= CalendarMinutes * 60;
+   if(withCalendar)
+      body += "\"calendar\":[" + CalendarJson() + "],";
    if(haveTick && tick.bid > 0 && tick.ask > 0)
       body += "\"quote\":{\"bid\":" + Num(tick.bid) + ",\"ask\":" + Num(tick.ask)
               + ",\"server_time\":" + IntegerToString((long)TimeTradeServer()) + "},";
@@ -128,6 +190,8 @@ void SendPrices()
          Print("MarketLabFeed: delivered ", copied, " bars. MarketLab replied: ", reply);
       g_backfilled = true;
       g_failures = 0;
+      if(withCalendar)
+         g_calendarSent = TimeLocal();
      }
    else
      {

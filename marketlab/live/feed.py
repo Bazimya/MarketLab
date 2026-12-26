@@ -17,12 +17,19 @@ Rules, all enforced here and tested:
 
 `agreement()` compares stored live bars with an imported dataset on the times both have: the check that
 the live feed, its clock conversion and the research data describe the same prices.
+
+Since script 1.10 a message may also carry:
+  - `source`: a short name for the terminal sending it ("mac", "server"), so two terminals can feed at once;
+  - `calendar`: MT5's own economic calendar (MetaQuotes) for the script's currencies. Each event is checked,
+    converted to UTC and stored once per version; a stored version is never changed, a revised one (an actual
+    value published, a forecast changed) is added as a new version. A bad event is refused alone, with a reason.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -39,6 +46,12 @@ TIMEFRAME = "M15"
 BAR_SECONDS = 15 * 60
 MAX_BARS_PER_MESSAGE = 2000
 MAX_MESSAGE_BYTES = 512 * 1024
+MAX_CALENDAR_EVENTS = 500
+IMPORTANCE = {"CALENDAR_IMPORTANCE_NONE": "none", "CALENDAR_IMPORTANCE_LOW": "low",
+              "CALENDAR_IMPORTANCE_MODERATE": "moderate", "CALENDAR_IMPORTANCE_HIGH": "high"}
+TIME_MODES = {"CALENDAR_TIMEMODE_DATETIME": "exact", "CALENDAR_TIMEMODE_DATE": "all day",
+              "CALENDAR_TIMEMODE_NOTIME": "no time", "CALENDAR_TIMEMODE_TENTATIVE": "tentative"}
+SOURCE_PATTERN = re.compile(r"^[a-z0-9_-]{1,20}$")
 DEFAULT_LIVE_DIR = Path(__file__).resolve().parents[2] / "live"
 FRESH_SECONDS = 60            # LIVE while the last message is at most this old (the script sends every 5 s)
 FUTURE_TOLERANCE = timedelta(minutes=2)   # clock difference allowed between the Mac and the server
@@ -82,6 +95,29 @@ CREATE TABLE IF NOT EXISTS receipts (
     bars_refused   INTEGER NOT NULL,
     script_version TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS calendar_values (
+    row_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    value_id     INTEGER NOT NULL,
+    event_id     INTEGER NOT NULL,
+    currency     TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    importance   TEXT NOT NULL,
+    time_mode    TEXT NOT NULL,
+    time_utc     TEXT,
+    time_server  TEXT NOT NULL,
+    actual       REAL,
+    forecast     REAL,
+    previous     REAL,
+    revision     INTEGER NOT NULL,
+    content      TEXT NOT NULL,
+    received_at  TEXT NOT NULL,
+    source       TEXT NOT NULL DEFAULT '',
+    UNIQUE (value_id, content)
+);
+CREATE TRIGGER IF NOT EXISTS calendar_never_change BEFORE UPDATE ON calendar_values
+BEGIN SELECT RAISE(ABORT, 'a stored calendar version is never changed; a revision is added as a new version'); END;
+CREATE TRIGGER IF NOT EXISTS calendar_never_deleted BEFORE DELETE ON calendar_values
+BEGIN SELECT RAISE(ABORT, 'calendar versions are never deleted'); END;
 CREATE TRIGGER IF NOT EXISTS bars_never_change BEFORE UPDATE ON bars
 BEGIN SELECT RAISE(ABORT, 'a stored live bar is never changed; a different copy is recorded as a conflict'); END;
 CREATE TRIGGER IF NOT EXISTS bars_never_deleted BEFORE DELETE ON bars
@@ -99,10 +135,11 @@ class Receipt:
     duplicates: int = 0
     conflicts: int = 0
     refused: list[str] = field(default_factory=list)
+    calendar_stored: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {"stored": self.stored, "duplicates": self.duplicates, "conflicts": self.conflicts,
-                "refused": len(self.refused), "reasons": self.refused[:10]}
+                "refused": len(self.refused), "reasons": self.refused[:10], "calendar_stored": self.calendar_stored}
 
 
 def _iso(t: datetime | pd.Timestamp) -> str:
@@ -131,6 +168,11 @@ class LiveStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            have = {r["name"] for r in conn.execute("PRAGMA table_info(receipts)")}
+            if "source" not in have:          # databases made before script 1.10
+                conn.execute("ALTER TABLE receipts ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+            if "calendar_sent" not in have:
+                conn.execute("ALTER TABLE receipts ADD COLUMN calendar_sent INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -174,7 +216,11 @@ class LiveStore:
             except (ValueError, AttributeError, TypeError) as exc:
                 raise FeedRejected(f"quote refused: {exc}") from exc
 
+        source = message.get("source", "")
+        if not isinstance(source, str) or (source and not SOURCE_PATTERN.match(source)):
+            raise FeedRejected("source must be up to 20 lowercase letters, digits, '-' or '_'")
         receipt = Receipt()
+        events = self._calendar_rows(message.get("calendar"), clock, receipt, now, source)
         rows = []
         for i, bar in enumerate(bars):
             try:
@@ -217,12 +263,60 @@ class LiveStore:
                                   json.dumps({"open": row[4], "high": row[5], "low": row[6], "close": row[7]}),
                                   row[11]))
                     receipt.conflicts += 1
+            for event in events:
+                cur = conn.execute("INSERT OR IGNORE INTO calendar_values (value_id, event_id, currency, name, "
+                                   "importance, time_mode, time_utc, time_server, actual, forecast, previous, "
+                                   "revision, content, received_at, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                   event)
+                receipt.calendar_stored += cur.rowcount
             conn.execute("INSERT INTO receipts (received_at, symbol, broker_symbol, quote_time_utc, bid, ask, "
-                         "bars_sent, bars_stored, bars_refused, script_version) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                         "bars_sent, bars_stored, bars_refused, script_version, source, calendar_sent) "
+                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                          (_iso(now), instrument, broker_symbol, _iso(quote_time) if quote_time is not None else None,
                           bid, ask, len(bars), receipt.stored, len(receipt.refused),
-                          str(message.get("script_version", ""))[:32]))
+                          str(message.get("script_version", ""))[:32], source,
+                          len(message["calendar"]) if isinstance(message.get("calendar"), list) else 0))
         return receipt
+
+    @staticmethod
+    def _calendar_rows(calendar: Any, clock: ServerClock, receipt: Receipt, now: datetime,
+                       source: str) -> list[tuple]:
+        """Checked calendar events ready to store; each bad one is refused alone, with its reason."""
+        if calendar is None:
+            return []
+        if not isinstance(calendar, list) or len(calendar) > MAX_CALENDAR_EVENTS:
+            receipt.refused.append(f"calendar: must be a list of at most {MAX_CALENDAR_EVENTS} events")
+            return []
+        out = []
+        for i, ev in enumerate(calendar):
+            try:
+                if not isinstance(ev, dict):
+                    raise ValueError("an event must be an object")
+                value_id, event_id = int(_number(ev.get("id"), "id")), int(_number(ev.get("event"), "event"))
+                seconds, revision = int(_number(ev.get("time"), "time")), int(_number(ev.get("revision", 0), "revision"))
+                if value_id <= 0 or event_id <= 0 or revision < 0:
+                    raise ValueError("id, event and revision must be positive")
+                currency, name = ev.get("currency"), ev.get("name")
+                if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+                    raise ValueError("currency must be three capital letters")
+                if not isinstance(name, str) or not 0 < len(name.strip()) <= 200:
+                    raise ValueError("name must be 1 to 200 characters")
+                if ev.get("importance") not in IMPORTANCE:
+                    raise ValueError(f"unknown importance {ev.get('importance')!r}")
+                if ev.get("mode") not in TIME_MODES:
+                    raise ValueError(f"unknown time mode {ev.get('mode')!r}")
+                values = [None if ev.get(k) is None else _number(ev.get(k), k) for k in ("actual", "forecast", "previous")]
+                utc = _server_seconds_to_utc(seconds, clock)       # None in a daylight-saving change: kept, flagged
+            except (ValueError, TypeError, OverflowError) as exc:
+                receipt.refused.append(f"calendar event {i}: {exc}")
+                continue
+            fields = {"event": event_id, "currency": currency, "name": name.strip(),
+                      "importance": IMPORTANCE[ev["importance"]], "mode": TIME_MODES[ev["mode"]], "time": seconds,
+                      "actual": values[0], "forecast": values[1], "previous": values[2], "revision": revision}
+            out.append((value_id, event_id, currency, fields["name"], fields["importance"], fields["mode"],
+                        _iso(utc) if utc is not None else None, pd.Timestamp(seconds, unit="s").isoformat(),
+                        *values, revision, json.dumps(fields, sort_keys=True), _iso(now), source))
+        return out
 
     # -- reading ---------------------------------------------------------------------------------------
 
@@ -242,6 +336,35 @@ class LiveStore:
             row = conn.execute("SELECT * FROM receipts WHERE symbol=? ORDER BY receipt_id DESC LIMIT 1",
                                (instrument,)).fetchone()
         return dict(row) if row else None
+
+    def calendar(self, since: Optional[pd.Timestamp] = None, until: Optional[pd.Timestamp] = None) -> pd.DataFrame:
+        """The latest stored version of each calendar event, oldest first; times in UTC (NaT if unknown)."""
+        sql = ("SELECT c.* FROM calendar_values c JOIN (SELECT value_id, MAX(row_id) AS last FROM calendar_values "
+               "GROUP BY value_id) l ON c.row_id = l.last")
+        with self._connect() as conn:
+            frame = pd.read_sql_query(sql, conn)
+        frame["time_utc"] = pd.to_datetime(frame["time_utc"], utc=True)
+        frame["received_at"] = pd.to_datetime(frame["received_at"], utc=True)
+        if since is not None:
+            frame = frame[frame["time_utc"] >= since]
+        if until is not None:
+            frame = frame[frame["time_utc"] <= until]
+        return frame.sort_values(["time_utc", "value_id"]).reset_index(drop=True)
+
+    def calendar_delivered_at(self) -> Optional[pd.Timestamp]:
+        """When a message last carried the calendar (None: the script in use doesn't send it)."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT MAX(received_at) AS t FROM receipts WHERE calendar_sent > 0").fetchone()
+        return pd.Timestamp(row["t"]) if row and row["t"] else None
+
+    def sources(self, since: pd.Timestamp) -> pd.DataFrame:
+        """Each terminal that sent since `since`: source, last message, script version, messages."""
+        with self._connect() as conn:
+            frame = pd.read_sql_query(
+                "SELECT source, MAX(received_at) AS last, MAX(script_version) AS script_version, COUNT(*) AS messages "
+                "FROM receipts WHERE received_at >= ? GROUP BY source ORDER BY last DESC", conn, params=[_iso(since)])
+        frame["last"] = pd.to_datetime(frame["last"], utc=True)
+        return frame
 
     def price_changed_at(self, instrument: str = "XAUUSD") -> Optional[pd.Timestamp]:
         """When the bid or ask last changed: the arrival of the first message carrying the current quote, after one
