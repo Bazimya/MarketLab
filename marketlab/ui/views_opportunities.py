@@ -82,6 +82,18 @@ def _market_lines(o: op.Opportunity, intel: it.Intelligence, calendar: pd.DataFr
     return lines
 
 
+def plain_summary(o: op.Opportunity, s: op.Standing) -> str:
+    """One sentence a beginner can read: what the rules say, where the exits are, and how much to trust it."""
+    side = "buy" if o.direction == "long" else "sell"
+    target = (f"take profit at {o.target:.2f}" if o.target is not None else "no fixed target")
+    exit_text = f", and close by {_clock(o.exit_at)} at the latest" if o.exit_at is not None else ""
+    trust = ("The research supports this strategy." if s.supported else
+             f"The research does not support this strategy (verdict: {s.verdict or 'untested'}), so this is what "
+             "its rules say, not a recommendation.")
+    return (f"{o.strategy}'s rules say {side} gold now, with a stop loss at {o.stop:.2f} ({o.risk:.2f} USD per ounce "
+            f"from the signal close), {target}{exit_text}. {trust}")
+
+
 def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, quote: tuple | None,
           intel: it.Intelligence | None = None, calendar: pd.DataFrame | None = None) -> None:
     state = o.state(now)
@@ -95,6 +107,7 @@ def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, qu
                     unsafe_allow_html=True)
         if s.warning:
             st.warning(s.warning)
+        st.markdown(f"**In plain words:** {theme.esc(plain_summary(o, s))}")
         st.markdown(theme.esc(STATE_TEXT[state].format(entry=_clock(o.entry_time))))
         target = theme.num(o.target, 2) if o.target is not None else "none (time exit only)"
         rr = f"{o.reward_risk:.2f} : 1" if o.reward_risk is not None else "no fixed target"

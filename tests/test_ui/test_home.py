@@ -168,3 +168,18 @@ def test_activity_never_creates_or_changes_a_database(tmp_path: Path) -> None:
                                            (24 * 60 + 5, "1 d 5 min")])
 def test_durations(minutes: int, text: str) -> None:
     assert act._duration(pd.Timedelta(minutes=minutes)) == text
+
+
+def test_plain_summary_of_an_opportunity() -> None:
+    from marketlab.ui.views_opportunities import plain_summary
+
+    signal = pd.Timestamp("2026-12-28 07:45", tz="UTC")
+    sell = op.Opportunity("MLH-3", "0.1", "S", "short", signal, signal + op.BAR, 2000.0, 2004.5, None, None, "t")
+    assert plain_summary(sell, op.standing("PASS", None)) == (
+        "MLH-3's rules say sell gold now, with a stop loss at 2004.50 (4.50 USD per ounce from the signal close), no "
+        "fixed target. The research supports this strategy.")
+    buy = op.Opportunity("MLH-1", "0.1", "B", "long", signal, signal + op.BAR, 2000.0, 1995.0, 2010.0,
+                         pd.Timestamp("2026-12-28 16:30", tz="UTC"), "t")
+    text = plain_summary(buy, op.standing(None, None))
+    assert "take profit at 2010.00, and close by 16:30 London (16:30 UTC) at the latest." in text
+    assert text.endswith("(verdict: untested), so this is what its rules say, not a recommendation.")

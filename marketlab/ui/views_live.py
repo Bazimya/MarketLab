@@ -224,6 +224,30 @@ def _connect(paths: da.Paths, open_: bool) -> None:
             st.code(key, language=None)
 
 
+def _workflow(paths: da.Paths) -> None:
+    """The three separate steps from prices to a trade, each on its own page (PRODUCT_VISION.md section 11)."""
+    from marketlab.ui.views_home import _opportunities_now
+
+    now = pd.Timestamp.now(tz="UTC")
+    waiting = _opportunities_now(paths.live_dir / "live.sqlite", now)
+    steps = [
+        ("1 · Market prices", "This page: is MT5 sending, is the market open, do live bars match the research "
+                              "data.", None),
+        ("2 · Market analysis", "Condition (trending, ranging, volatile), timeframes, key levels and the economic "
+                                "calendar. A description, not a signal.", "Market analysis"),
+        ("3 · Trade proposals", f"{len(waiting)} opportunity(ies) in their 15-minute entry window now. Each can be "
+                                "prepared, checked against your limits, and approved or rejected.",
+         "Trade opportunities"),
+    ]
+    columns = st.columns(3)
+    for i, (column, (title, text, page)) in enumerate(zip(columns, steps)):
+        with column.container(border=True):
+            st.markdown(f"**{theme.esc(title)}**")
+            st.caption(text)
+            if page:
+                c.go_button(f"Open {page}", page, f"live_step_{i}")
+
+
 def page_live(paths: da.Paths) -> None:
     theme.page_header("Live market", "XAUUSD prices from your own MT5 terminal (JustMarkets), checked and stored "
                                      "on the server. Live data shows its age and is never used once it goes stale. "
@@ -239,6 +263,7 @@ def page_live(paths: da.Paths) -> None:
         _status_panel(paths, tick)
 
     live_status()
+    _workflow(paths)
     store = _store(paths)
     if store is not None:
         _chart(store)

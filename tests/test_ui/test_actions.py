@@ -302,6 +302,8 @@ def test_live_market_page_key_status_and_agreement(monkeypatch, tmp_path: Path, 
     assert any("Agreement check: PASS" in m.value and "30 of 30" in m.value for m in at.markdown)
     text = " ".join(m.value for m in at.markdown)
     assert "MT5 terminals sending" in text and "unnamed (script before 1.10)" in text
+    assert "1 · Market prices" in text and "2 · Market analysis" in text and "3 · Trade proposals" in text
+    assert any(b.key == "live_step_2" for b in at.button)
     assert "older than 1.10" in text                                             # the test messages carry no version
 
     store.accept_message(message(bars.iloc[30:32], bump=1.0), clock)        # two bars that differ from the data
@@ -429,6 +431,9 @@ def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path
     assert any("Failed out-of-sample check" in m.value for m in at.markdown)        # badge on the card
     assert any(e.label == "The market at the signal" for e in at.expander)        # context as of the signal bar
     assert any("Market condition at the signal:" in m.value for m in at.markdown)
+    assert any("In plain words:" in m.value and "MLH-1" in m.value and "rules say buy gold now, with a stop loss at "
+               "2095.00 (5.20 USD per ounce from the signal close), take profit at 2110.00" in m.value
+               and "not a recommendation" in m.value for m in at.markdown)
     save = next(b for b in at.button if b.key == "prep_approve")
     assert save.disabled
 

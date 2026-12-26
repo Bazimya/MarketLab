@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from marketlab.config import load_config
-from marketlab.research import catalog
+from marketlab.research import catalog, explain
 from marketlab.research.datasets import suitability
 from marketlab.research.jobs import BacktestRequest, check_backtest_request
 from marketlab.strategies import APPROVED_STRATEGIES
@@ -28,6 +28,11 @@ def page_strategies(paths: da.Paths) -> None:
     theme.page_header("Strategy library", "Every strategy MarketLab knows about, what it does in plain words, and how "
                                           "it has done so far. The frozen rules documents are the authority.")
     groups = c.groups(paths)
+    try:
+        from marketlab.live import scanner
+        standings = scanner.standings(paths)
+    except Exception:
+        standings = {}
     for card in library.cards():
         with st.container(border=True):
             head, side = st.columns([3, 1])
@@ -54,11 +59,8 @@ def page_strategies(paths: da.Paths) -> None:
                 with d:
                     st.markdown("**Exit and risk**")
                     st.markdown("\n".join(f"- {x}" for x in card.exit + card.risk))
-                mine = [g for g in groups if g.strategy == f"{card.key} v{card.version}" and g.verdict]
-                if mine:
-                    st.markdown("**Research so far:** " + " · ".join(
-                        f"{g.kind} {g.created_at[:10]} {theme.badge(g.verdict, g.verdict)}" for g in mine),
-                        unsafe_allow_html=True)
+                _standing(card, standings.get(card.key))
+                _history(card, [g for g in groups if g.strategy.split(" v")[0] == card.key])
                 versions = [v for v in da.list_strategy_versions(paths) if v.record["base_name"] == card.key]
                 if versions:
                     st.markdown(f"**Experimental versions:** {len(versions)} (" + ", ".join(
@@ -79,6 +81,39 @@ def page_strategies(paths: da.Paths) -> None:
                     st.markdown(da.strategy_rules_markdown(card.rules_doc))
     theme.note("Strategy rules can't be edited here: a changed rule is a new version with its own approval and tests "
                "(see Strategy versions).")
+
+
+def _standing(card, s) -> None:
+    """Where the strategy stands now: its verdicts and what that means for live use."""
+    if s is None:
+        return
+    verdict = s.verdict or "untested"
+    rows = [("Research verdict", f"{theme.badge(verdict, s.verdict or 'neutral')} from the {theme.esc(s.source)}"),
+            ("Out-of-sample check", theme.badge(s.out_of_sample, s.out_of_sample) + f" {theme.esc(s.out_of_sample_check)}"
+             if s.out_of_sample else "not run"),
+            ("Live", theme.esc("signals watched and shown on Trade opportunities; "
+                               + ("the research supports it" if s.supported else
+                                  "not supported by the research, so its signals are not recommendations")))]
+    theme.rows(rows)
+    st.caption(explain.explain_verdict(s.verdict))
+
+
+def _history(card, mine: list) -> None:
+    """Every recorded experiment of this strategy, newest first, any version."""
+    if not mine:
+        theme.note("No research recorded yet.")
+        return
+    with st.expander(f"Research history ({len(mine)} experiment(s))"):
+        st.dataframe(pd.DataFrame([{
+            "Date": g.created_at[:10], "Version": g.strategy.split(" v")[-1], "Experiment": g.kind,
+            "Period": g.period, "Verdict": g.verdict or "—", "Trades": g.headline_metrics.get("trades"),
+            "Profit factor": g.headline_metrics.get("profit_factor"),
+            "Expectancy (R)": g.headline_metrics.get("expectancy_r"),
+        } for g in mine]), hide_index=True, width="stretch", column_config=c.NUMBER_COLUMNS)
+        judged = [g for g in mine if g.verdict]
+        if judged:
+            c.go_button("Open the latest verdict in Results", "Results", f"lib_open_{card.key}",
+                        open_result=judged[0].group_id)
 
 
 # --- shared: dataset choice ---------------------------------------------------------------------------------------------
@@ -306,7 +341,7 @@ def page_results(paths: da.Paths) -> None:
     theme.note(f"Showing: {catalog.role(record)} · {catalog.evaluated_window(record) or catalog.data_span(record)}"
                + ("" if catalog.evaluated_window(record) else " (dates include warm-up bars)"))
     c.headline_kpis(metrics, ccy)
-    st.write("")
+    _meaning(paths, group, record, metrics, ccy)
 
     tabs = st.tabs(["Equity and drawdown", "Trades", "All metrics", "Breakdowns"]
                    + (["Validation detail"] if group.kind != catalog.KIND_BACKTEST else []) + ["Record"])
@@ -342,6 +377,33 @@ def page_results(paths: da.Paths) -> None:
     with tabs[-1]:
         _record(record, group, settings, paths)
     theme.note(c.DISCLAIMER)
+
+
+TONE_BADGE = {"good": ("Good", "ok"), "bad": ("Weak", "blocked"), "caution": ("Caution", "warning"),
+              "neutral": ("Note", "neutral")}
+
+
+def _meaning(paths: da.Paths, group: catalog.ExperimentGroup, record: dict[str, Any], metrics: dict[str, Any],
+             ccy: str) -> None:
+    """The plain-English reading of this run (marketlab/research/explain.py)."""
+    try:
+        criteria = load_config(paths.config_dir).research.acceptance_criteria
+    except Exception:
+        criteria = None
+    headline = group.headline is not None and record.get("experiment_id") == group.headline.get("experiment_id")
+    ci = group.summary.get("expectancy_r_95ci") if headline else None
+    with st.container(border=True):
+        st.markdown("**What this result means**")
+        st.markdown(theme.esc(explain.explain_verdict(group.verdict if group.kind != catalog.KIND_BACKTEST else None)))
+        for line in explain.explain_run(metrics, criteria, ci, ccy):
+            label, style = TONE_BADGE[line.tone]
+            st.markdown(f"{theme.badge(label, style)} {theme.esc(line.text)}", unsafe_allow_html=True)
+        if group.kind == catalog.KIND_AUTOMATED:
+            st.caption("The research engine judges its candidates by a stricter bar than these fixed rules: it raises "
+                       "the bar for every extra idea it tests (see the Research Centre). A candidate can meet several "
+                       "fixed rules below and still fail that bar.")
+        elif not headline and group.kind != catalog.KIND_BACKTEST:
+            st.caption("This is not the run the verdict was judged on; the fixed rules are shown for comparison only.")
 
 
 def _trade_history(trades: pd.DataFrame, key: str) -> None:

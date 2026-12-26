@@ -137,9 +137,14 @@ def test_every_page_renders_real_records(monkeypatch, tmp_path: Path, ready_conf
     assert not at.exception
     assert len(at.selectbox[0].options) == 2                               # two experiments: validation, holdout
     assert any("verdict: " in m.value for m in at.markdown)
+    text = " ".join(m.value for m in at.markdown)
+    assert "What this result means" in text and "trades" in text and "After every cost it" in text
+    assert any(x in text for x in ("PASS: every fixed rule", "FAIL: at least one", "INCONCLUSIVE: too little",
+                                   "INVALID: the test"))
     for option in at.selectbox[0].options:                                  # every experiment opens
         at.selectbox[0].select(option).run()
         assert not at.exception
+        assert "What this result means" in " ".join(m.value for m in at.markdown)
 
     at.sidebar.radio[0].set_value("Experiments").run()
     assert not at.exception and at.dataframe[0].value.shape[0] == 2
@@ -153,6 +158,15 @@ def test_every_page_renders_real_records(monkeypatch, tmp_path: Path, ready_conf
     assert dataset_id in " ".join(m.value for m in at.markdown)             # technical record keeps the id
     at.sidebar.radio[0].set_value("Strategies").run()
     assert not at.exception and any("Not available" in m.value for m in at.markdown)   # EDGE v2.1 shown honestly
+    text = " ".join(m.value for m in at.markdown)
+    assert "Research verdict" in text and "Out-of-sample check" in text and "signals watched" in text
+    history = next(e for e in at.expander if e.label.startswith("Research history (2 experiment(s))"))
+    assert history is not None
+    tables = [d.value for d in at.dataframe if "Experiment" in d.value.columns and "Version" in d.value.columns]
+    assert set(tables[0]["Experiment"]) == {"Validation", "Final holdout"}
+    next(b for b in at.button if b.key.startswith("lib_open_")).click().run()
+    assert not at.exception and at.sidebar.radio[0].value == "Results"
+    assert "What this result means" in " ".join(m.value for m in at.markdown)
     at.sidebar.radio[0].set_value("Holdout log").run()
     assert not at.exception and at.dataframe[0].value["event_type"].tolist() == ["accessed"]
 
@@ -215,3 +229,27 @@ def test_every_page_sits_in_exactly_one_menu_group_in_workflow_order() -> None:
     pages = [k.value for k in values["PAGES"].keys]
     assert groups == pages                       # same pages, same order: the menu reads group by group
     assert len(set(pages)) == len(pages) and pages[0] == "Dashboard" and pages[-1] == "Holdout log"
+
+
+def test_an_automated_research_result_says_its_bar_is_stricter_than_the_fixed_rules(monkeypatch, tmp_path: Path,
+                                                                                    ready_config_dir: Path) -> None:
+    from datetime import date as d
+
+    from marketlab.research.registry import ExperimentRegistry
+
+    reg = ExperimentRegistry(tmp_path / "db.sqlite")
+    common = dict(strategy_name="C0001", strategy_version="1", dataset_id="ds", dataset_hash="h", config_hash="c",
+                  date_range_start=d(2023, 1, 1), date_range_end=d(2023, 12, 31), timeframes=["M15"],
+                  cost_assumptions={})
+    summary = reg.start_experiment(**common, notes="Automated research summary: C0001 screening")
+    reg.finish_experiment(summary, status="completed", metrics={"headline": {"trades": 168}}, verdict="FAIL")
+    run = reg.start_experiment(**common, notes=f"Automated research screening, base costs (validation summary {summary})")
+    reg.finish_experiment(run, status="completed", trade_count=168,
+                          metrics={"trades": 168, "net_profit": 600.0, "expectancy_r": 0.048, "profit_factor": 1.06})
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000), ready_config_dir).run(),
+                  PASSWORD)
+    at.sidebar.radio[0].set_value("Results").run()
+    assert not at.exception, at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "FAIL: at least one fixed rule was not met" in text and "An average trade made 0.048 R" in text
+    assert any("judges its candidates by a stricter bar" in c.value for c in at.caption)
