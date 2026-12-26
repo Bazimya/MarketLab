@@ -243,6 +243,25 @@ class LiveStore:
                                (instrument,)).fetchone()
         return dict(row) if row else None
 
+    def price_changed_at(self, instrument: str = "XAUUSD") -> Optional[pd.Timestamp]:
+        """When the bid or ask last changed: the arrival of the first message carrying the current quote, after one
+        that carried a different quote. None if no change has been seen. (The script's `server_time` is the broker's
+        clock at sending, not the time of the last price, so it can't show this.)"""
+        with self._connect() as conn:
+            last = conn.execute("SELECT receipt_id, bid, ask FROM receipts WHERE symbol=? AND bid IS NOT NULL "
+                                "ORDER BY receipt_id DESC LIMIT 1", (instrument,)).fetchone()
+            if last is None:
+                return None
+            other = conn.execute("SELECT receipt_id FROM receipts WHERE symbol=? AND bid IS NOT NULL AND "
+                                 "(bid != ? OR ask != ?) ORDER BY receipt_id DESC LIMIT 1",
+                                 (instrument, last["bid"], last["ask"])).fetchone()
+            if other is None:
+                return None
+            first = conn.execute("SELECT received_at FROM receipts WHERE symbol=? AND bid IS NOT NULL AND "
+                                 "receipt_id > ? ORDER BY receipt_id LIMIT 1",
+                                 (instrument, other["receipt_id"])).fetchone()
+        return pd.Timestamp(first["received_at"])
+
     def conflicts(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
             return [dict(r) for r in conn.execute("SELECT * FROM bar_conflicts ORDER BY conflict_id")]

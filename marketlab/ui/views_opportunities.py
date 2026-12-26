@@ -11,12 +11,16 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from marketlab.config import load_config
+from marketlab.live import intelligence as it
 from marketlab.live import opportunities as op
 from marketlab.live import preparation as prep
 from marketlab.live import scanner
 from marketlab.live.feed import LiveStore, feed_status
+from marketlab.timeutils import parse_server_timezone
 from marketlab.ui import actions
 from marketlab.ui import data_access as da
+from marketlab.ui.views_live import combined_history, market_banner, market_hours
 from marketlab.ui import theme
 
 LONDON = "Europe/London"
@@ -42,7 +46,34 @@ def _standing_line(s: op.Standing) -> tuple[str, str]:
             "blocked" if s.verdict in ("FAIL", "INVALID") else "warning")
 
 
-def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, quote: tuple | None) -> None:
+def _market_at_signals(paths: da.Paths, found: list[op.Opportunity]) -> dict[int, it.Intelligence]:
+    """The market as it was when each signal bar closed (only bars finished by then), for the explanation."""
+    history = combined_history(paths) if found else None
+    if history is None:
+        return {}
+    clock = parse_server_timezone(load_config(paths.config_dir).sessions.broker_server_timezone)
+    out = {}
+    for i, o in enumerate(found):
+        try:
+            out[i] = it.analyse(history[1].bars, clock, o.entry_time)
+        except ValueError:
+            pass
+    return out
+
+
+def _market_lines(o: op.Opportunity, intel: it.Intelligence) -> list[str]:
+    lines = [f"Market condition at the signal: {intel.condition.label}. " + " ".join(intel.condition.reasons),
+             f"Session: {intel.session}."]
+    if o.target is not None:
+        way = it.in_the_way(intel.levels, o.signal_close, o.target)
+        lines.append("Key levels between the signal close and the target: " + "; ".join(
+            f"{l.price:.2f} ({l.name})" for l in way) + "." if way else
+            "No key level lies between the signal close and the target.")
+    return lines
+
+
+def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, quote: tuple | None,
+          intel: it.Intelligence | None = None) -> None:
     state = o.state(now)
     side = "BUY" if o.direction == "long" else "SELL"
     standing_text, standing_style = _standing_line(s)
@@ -71,6 +102,12 @@ def _card(o: op.Opportunity, s: op.Standing, now: pd.Timestamp, usable: bool, qu
                        f"{pay - o.signal_close:+.2f} from the signal close; the stop distance changes by the same amount.")
         with st.expander("Why the rules signalled"):
             st.write(o.explanation)
+        if intel is not None:
+            with st.expander("The market at the signal"):
+                for line in _market_lines(o, intel):
+                    st.markdown(f"- {theme.esc(line)}")
+                st.caption("Context only: the strategy's frozen rules don't use these levels or the condition, and "
+                           "MarketLab has not tested whether they change the outcome.")
 
 
 def page_opportunities(paths: da.Paths) -> None:
@@ -83,6 +120,7 @@ def page_opportunities(paths: da.Paths) -> None:
         if result is None:
             theme.empty_state("Nothing to scan yet", "Import an M15 dataset and connect MT5 on the Live market page.")
             return
+        market_banner(it.current_status(LiveStore(paths.live_dir / op.LOG_FILE), market_hours(paths), result.now))
         standings = scanner.standings(paths)
         if not any(s.supported for s in standings.values()):
             theme.verdict_banner("INCONCLUSIVE", [
@@ -107,8 +145,10 @@ def page_opportunities(paths: da.Paths) -> None:
         if not result.opportunities:
             theme.note("No approved strategy has signalled on live bars in the last 24 hours. MLH-1 and MLH-2 decide "
                        "in the London morning; MLH-3 between its window times. Weekends and holidays have none.")
-        for o in result.opportunities:
-            _card(o, standings.get(o.strategy, op.Standing(None, "never tested")), result.now, result.usable, quote)
+        context = _market_at_signals(paths, result.opportunities)
+        for i, o in enumerate(result.opportunities):
+            _card(o, standings.get(o.strategy, op.Standing(None, "never tested")), result.now, result.usable, quote,
+                  context.get(i))
 
     _live_part()
     _prepare(paths)

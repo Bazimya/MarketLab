@@ -13,6 +13,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from marketlab.config import PROJECT_ROOT, load_config
+from marketlab.live import analysis as an
+from marketlab.live import intelligence as it
 from marketlab.live import key as feed_key
 from marketlab.live.feed import FRESH_SECONDS, LiveStore, agreement, feed_status
 from marketlab.research.datasets import load_research_dataset
@@ -23,7 +25,10 @@ from marketlab.ui import theme
 
 SCRIPT = PROJECT_ROOT / "deploy" / "mt5" / "MarketLabFeed.mq5"
 FEED_SITE = "https://marketlab.kigalicoffeelab.online"
-STATE_BADGE = {"LIVE": "PASS", "STALE": "INCONCLUSIVE", "NO FEED": "INVALID"}
+STATE_BADGE = {"LIVE": "PASS", "STALE": "INCONCLUSIVE", "NO FEED": "INVALID", "MARKET CLOSED": "neutral",
+               "NO PRICES": "INCONCLUSIVE"}
+STATE_ICON = {"LIVE": "●", "STALE": "!", "NO FEED": "○", "MARKET CLOSED": "■", "NO PRICES": "!"}
+HISTORY_DAYS = 420          # enough completed days for ATR(14) plus the 250-day volatility comparison
 LONDON = "Europe/London"
 
 
@@ -44,20 +49,55 @@ def _research_bars(dataset_id: str, data_root: str) -> pd.DataFrame:
     return load_research_dataset(dataset_id, Path(data_root)).bars[["time_utc", "open", "high", "low", "close"]]
 
 
-def _banner(state: str, message: str) -> None:
+def _banner(state: str, message: str, kind: str = "Live feed") -> None:
     bg, fg = theme.STATUS[STATE_BADGE[state]]
-    icon = {"LIVE": "●", "STALE": "!", "NO FEED": "○"}[state]
     st.markdown(f"<div class='ml-verdict' style='background:{bg};color:{fg};border-color:{fg}22'>"
-                f"<b>{icon} Live feed: {theme.esc(state)}</b><p>{theme.esc(message)}</p></div>", unsafe_allow_html=True)
+                f"<b>{STATE_ICON[state]} {theme.esc(kind)}: {theme.esc(state)}</b><p>{theme.esc(message)}</p></div>",
+                unsafe_allow_html=True)
+
+
+def latest_dataset(paths: da.Paths) -> pd.Series | None:
+    table = da.list_datasets(paths)
+    base = table[(table["kind"] == "base") & (table["timeframe"] == "M15") & table["has_file"]]
+    return None if base.empty else base.sort_values("processed_at").iloc[-1]
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _market_hours(dataset_id: str, data_root: str) -> it.MarketHours:
+    return it.market_hours(_research_bars(dataset_id, data_root))
+
+
+def market_hours(paths: da.Paths) -> it.MarketHours:
+    """When the market is normally open, learned from the latest imported M15 history (none: no claim made)."""
+    row = latest_dataset(paths)
+    if row is None:
+        return it.market_hours(pd.DataFrame(columns=an.PRICE_COLUMNS))
+    return _market_hours(row["dataset_id"], str(paths.data_root))
+
+
+def market_banner(status: it.MarketStatus) -> None:
+    _banner(status.state, f"{status.headline}. {status.detail}", kind="Market")
+
+
+def combined_history(paths: da.Paths) -> tuple[pd.Series, an.Combined, LiveStore | None] | None:
+    """The latest imported M15 history (last HISTORY_DAYS) continued by live bars; None without an import."""
+    row = latest_dataset(paths)
+    if row is None:
+        return None
+    research = _research_bars(row["dataset_id"], str(paths.data_root))
+    research = research[research["time_utc"] >= research["time_utc"].max() - pd.Timedelta(days=HISTORY_DAYS)]
+    store = _store(paths)
+    live = store.bars(since=research["time_utc"].min()) if store is not None else pd.DataFrame(columns=an.PRICE_COLUMNS)
+    return row, an.combine_bars(research, live), store
 
 
 def _status_panel(paths: da.Paths, tick: float) -> None:
     store = _store(paths)
+    market_banner(it.current_status(store, market_hours(paths)))
     if store is None:
-        _banner("NO FEED", "No data has arrived from MT5 yet. Follow “Connect MT5” below.")
+        theme.note("Follow “Connect MT5” below to start the feed.")
         return
     status = feed_status(store)
-    _banner(status.state, status.message)
     spread = (status.ask - status.bid) if status.bid is not None and status.ask is not None else None
     theme.kpi_row([
         ("Bid", theme.num(status.bid, 2) if status.bid is not None else "—", "Price you could sell at"),
@@ -67,7 +107,8 @@ def _status_panel(paths: da.Paths, tick: float) -> None:
         ("Last completed bar", status.last_bar.strftime("%H:%M UTC") if status.last_bar is not None else "—",
          "Start time of the newest finished 15-minute bar"),
     ])
-    theme.rows([("Last update received", theme.esc(_when(status.last_received))),
+    theme.rows([("Feed", theme.esc(f"{status.state}: {status.message}")),
+                ("Last update received", theme.esc(_when(status.last_received))),
                 ("Broker's quote time", theme.esc(_when(status.quote_time))),
                 ("Symbol in MT5", theme.esc(status.broker_symbol or "—")),
                 ("Counts as live for", f"{FRESH_SECONDS} seconds after each update")])

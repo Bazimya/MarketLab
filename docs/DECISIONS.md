@@ -19,11 +19,11 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | M4: backtesting engine | Complete. Costs come from the JustMarkets swap-free account settings (`config/instruments.yaml`, `user_provided`). Commission (none) is an assumption and not yet confirmed by a real demo trade |
 | M5: validation and verdict | **Verdicts exist.** MLH-1: validation FAIL. MLH-2: validation PASS (weak), final holdout INCONCLUSIVE (that holdout is now used). MLH-3: validation INCONCLUSIVE (losing). 2020–2022 out-of-sample check: **all three FAIL**. Verdicts are recorded in the experiment database |
 | Final holdout | Old holdout (2026-02-17 to 2026-12-22) retired as contaminated. New holdout **2026-12-23 to 2027-06-30** is the live forward test; strategies stay frozen and live results stay sealed until it ends |
-| Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
+| Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis with timeframes, levels and market condition, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
 | Live feed | Working when MT5 runs on the owner's Mac. **Stalled since 2026-12-24** (holiday and weekend market closure); MT5 and the feed script must be restarted when the market reopens |
 | Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
-| Tests | 549 passing (2026-12-26) |
-| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". Next: Priority 3, live intelligence |
+| Tests | 601 passing (2026-12-26) |
+| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4 |
 | Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); decide on turning off root password logins on the server (see "Dashboard deployment on the owner's VPS") |
 
 ---
@@ -1492,3 +1492,77 @@ The warning is also kept in each newly recorded opportunity's research basis (fo
 - The aspirational 80% win rate is reported for every candidate, never used as a pass rule.
 - Approved strategies remain MLH-1/2/3 only; none has research support.
 - The validation budget is a finite resource for this validation period. A new validation period (for example newer data) would need a recorded decision.
+
+---
+
+### Decision: Live market intelligence (Priority 3), first part
+
+**Date:** 2026-12-26
+
+**Decision:** Build the first part of Priority 3 (vision section 6) in `marketlab/live/intelligence.py`, shown on the Market analysis, Live market and Trade opportunities pages:
+
+1. **Market status.** One of LIVE, MARKET CLOSED, NO PRICES, STALE or NO FEED, based on three things:
+   - how fresh MT5's messages are;
+   - when the bid or ask last changed ("not moving" after 5 minutes);
+   - the market's usual hours.
+
+   **Found while checking on the server:** the MT5 script's `server_time` is the broker's clock at sending (`TimeTradeServer()`), not the time of the last price. On Saturday 26 Dec it showed LIVE with a 1-second-old "quote time", although the newest bar was from 24 Dec. "Prices moving" is therefore read from the stored messages: the time the bid or ask last changed (`LiveStore.price_changed_at`). The script does not need to change.
+
+   The usual hours are learned from the imported broker history, not an assumed schedule. An hour of the New York week counts as usually open when at least half of the last 26 whole weeks had a bar in it. When the market is closed, the page says when it usually reopens.
+
+   Prices that stop at an hour that is usually open are reported as NO PRICES (MT5 still connected) or STALE (MT5 no longer sending). MarketLab can't tell a holiday from a broker pause, and says so.
+2. **Timeframes.** The page shows M15, H1 and H4 bars on the broker-server clock (as MT5 draws them), and D1 bars on the research trading day (ending 17:00 New York). They are built from finished M15 bars only, with the existing resampler.
+   - The bar still forming is labelled as such.
+   - Bars built from fewer M15 bars than a full bar are counted. These are mostly the broker's daily break. Missing bars are never filled in.
+   - Per timeframe, the page shows:
+     - direction, measured as (close − 20-bar average) / ATR(14), using the Stage 1 definition;
+     - volatility, as ATR(14) against the previous 250 bars;
+     - swing structure, from the last two confirmed swing highs and lows.
+
+   A swing needs two finished bars on each side, so it is used only from its confirmation time.
+3. **Key levels.** The nearest three levels above and below the price. Sources: the previous finished day's and week's high and low, and confirmed H1 and H4 swing points.
+4. **Market condition.** Named with fixed rules, checked in this order:
+   - **Volatile:** the hourly ATR is above 90% of the previous 250 hours.
+   - **Trending:** H4 and daily point the same way, at least one is 1 ATR or more from its average, and the H4 swings agree.
+   - **Ranging:** H4 is within 0.5 ATR of its average and its swings are unclear.
+   - **Mixed:** anything else.
+5. **Session.** The research engine's London-clock windows.
+6. **Opportunity explanations.** Each opportunity card shows the market as it was when the signal bar closed: the condition, the session, and the key levels between the signal close and the target.
+
+**Reason:** Vision Priority 3 asks for reliable market data, a multi-timeframe view, a market condition, and clear explanations. It also asks the app to say plainly when the market is closed or the feed is stale. Before this change the pages could only say STALE on a weekend, which read like a fault.
+
+**Integrity:**
+- Everything uses only bars finished by the moment described. Tests show that changing every later bar changes nothing, and that every swing and level existed by then.
+- The condition, levels and structure are descriptions. They have not been tested as predictors.
+- Approved strategies don't use them, and the pages say this.
+- Nothing is a new trade signal. Strategies, verdicts, opportunity detection and the holdout are unchanged.
+- The thresholds (90%, 1 ATR, 0.5 ATR, 2 swing bars, 26 weeks, 5 minutes) are display choices, not research criteria.
+
+**Checked:**
+- 52 tests in `tests/test_live/test_intelligence.py`, with hand-worked bars, swings, levels, direction and status cases.
+- A mutation check of 30 protections (25 in the analysis, 5 in the price-change check).
+  - Analysis: four survived at first (an unconfirmed swing high, the open-hours threshold, a level exactly at the price, and a session's end time). Boundary tests were added for each, and all 25 are now caught.
+  - Price-change check: one mutant was first "caught" only because it named a variable that doesn't exist. It was rerun as valid code and is caught; all 5 are caught.
+- On the real data (420 days), the full analysis takes about 0.4 s.
+
+**Not built, and why:**
+- **Market events (economic calendar).** No free, official source with clear terms of use was found. Unofficial calendar feeds exist, but their reliability and permitted use are unclear. None was added, and none will be invented. This needs the owner's choice of a source.
+- **Feed independence from the Mac (investigated).** The server already runs everything except the price source:
+  - the dashboard;
+  - the feed receiver;
+  - the opportunity scan every minute;
+  - the research engine every 30 minutes;
+  - the daily backup.
+
+  Only MT5 itself, with the feed script, runs on the Mac. There are two ways to remove that dependency:
+  - (a) Run MT5 under Wine on the VPS (Linux, 4 cores, 8 GB is enough). MetaQuotes documents MT5 on Linux through Wine. The owner would log in to the demo account in it themselves, through a remote desktop. This brings a broker login onto the server, so it needs the owner's explicit approval (CLAUDE.md Rule 11).
+  - (b) A Windows VPS for MT5. This is a cost, so it also needs approval.
+
+  Until then, the analysis pages fall back to the imported history and label it "Not live".
+
+**Alternatives considered:**
+- A fixed weekly schedule for market hours. Rejected: it would be an assumption about the broker, while the broker's own data shows its hours.
+- Using unconfirmed swing points. Rejected: that would be look-ahead.
+- Showing levels as buy or sell zones. Rejected: they are untested.
+
+**Impact:** New module `marketlab/live/intelligence.py`. Changed pages: Live market (status banner), Market analysis (condition, timeframes, levels, session) and Trade opportunities (status banner and a "The market at the signal" panel). Three page tests now look for the new banner wording and send a price that changes, as an open market does. The opportunity scan's own data checks are unchanged. On a closed market they can still say "passed", but no new bars arrive, so no signal can appear. No research data, strategy, verdict or criterion changed.

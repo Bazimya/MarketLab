@@ -1,5 +1,6 @@
-"""Market analysis page: today's gold market in the research's own terms, and what the research says about
-conditions like these. Presentation only; the analysis is in marketlab/live/analysis.py. Not a signal."""
+"""Market analysis page: today's gold market in the research's own terms, across timeframes, with key levels, and
+what the research says about conditions like these. Presentation only; the analysis is in marketlab/live/analysis.py
+and marketlab/live/intelligence.py. Not a signal."""
 
 from __future__ import annotations
 
@@ -9,23 +10,20 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from marketlab.config import load_config
 from marketlab.live import analysis as an
-from marketlab.live.feed import feed_status
+from marketlab.live import intelligence as it
 from marketlab.research import insights
+from marketlab.research.conditions import STRONG_TREND
 from marketlab.strategies import APPROVED_STRATEGIES
 from marketlab.ui import common as c
 from marketlab.ui import data_access as da
 from marketlab.ui import theme
 from marketlab.ui.views_insights import _labelled
-from marketlab.ui.views_live import _banner, _research_bars, _store
+from marketlab.timeutils import parse_server_timezone
+from marketlab.ui.views_live import combined_history, market_banner, market_hours
 
-HISTORY_DAYS = 420          # enough completed days for ATR(14) plus the 250-day volatility comparison
-
-
-def _latest_dataset(paths: da.Paths) -> pd.Series | None:
-    table = da.list_datasets(paths)
-    base = table[(table["kind"] == "base") & (table["timeframe"] == "M15") & table["has_file"]]
-    return None if base.empty else base.sort_values("processed_at").iloc[-1]
+TF_NAMES = {"M15": "15 minutes", "H1": "1 hour", "H4": "4 hours", "D1": "Daily"}
 
 
 def _daily_chart(bars: pd.DataFrame) -> None:
@@ -69,27 +67,74 @@ def _context_table(paths: da.Paths, snap: an.Snapshot) -> None:
     } for r in rows]), hide_index=True, width="stretch")
 
 
+def _condition(intel: it.Intelligence) -> None:
+    st.subheader(f"Market condition: {intel.condition.label}")
+    for reason in intel.condition.reasons:
+        st.markdown(f"- {theme.esc(reason)}")
+    st.caption(f"Fixed rules, checked in this order: Volatile when the hourly ATR is above "
+               f"{it.VOLATILE_PERCENTILE:.0%} of the previous {it.VOL_LOOKBACK} hours; Trending when the H4 and daily "
+               f"directions agree, at least one is {STRONG_TREND:g} ATR or more from its average and the H4 swings "
+               f"point the same way; Ranging when H4 is within {it.RANGE_STRENGTH} ATR of its average with no clear "
+               "swings; otherwise Mixed. A description of now, not tested as a forecast and not a trade signal.")
+
+
+def _timeframes(intel: it.Intelligence) -> None:
+    st.subheader("Timeframes")
+    rows = []
+    for tf in it.TIMEFRAMES:
+        v = intel.views[tf]
+        forming = (f"started {v.forming_start:%d %b %H:%M} UTC, {v.forming_bars} × 15 min so far"
+                   if v.forming_start is not None else "none")
+        rows.append({
+            "Timeframe": TF_NAMES[tf],
+            "Last finished bar ends (UTC)": f"{v.last_end:%d %b %H:%M}" if v.last_end is not None else "—",
+            "Direction": v.direction, "Strength (ATR)": f"{v.strength:+.2f}" if v.strength is not None else "—",
+            "Volatility": v.volatility, "Swing structure": v.structure,
+            "Bar forming now": forming,
+            "Short bars": str(v.incomplete_bars) if tf in ("H1", "H4") else "—",
+        })
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption(f"Built from finished 15-minute bars only; H1 and H4 follow the broker-server clock as MT5 draws them, "
+               f"daily bars end 17:00 New York as in the research. Direction = last close against the 20-bar average, "
+               f"in ATR(14). Swing structure compares the last two confirmed swing highs and lows (a swing needs "
+               f"{it.SWING_BARS} finished bars on each side, so it is known {it.SWING_BARS} bars late). Short bars were "
+               "built from fewer 15-minute bars than a full bar has: mostly the broker's daily break, otherwise "
+               "missing data. Missing bars are never filled in.")
+    with st.expander("Swing structure in words"):
+        for tf in it.TIMEFRAMES:
+            st.markdown(f"- **{TF_NAMES[tf]}**: {theme.esc(intel.views[tf].structure_text)}")
+
+
+def _levels(intel: it.Intelligence) -> None:
+    st.subheader("Key levels near the price")
+    if not intel.levels:
+        theme.note("No levels yet: they need a finished previous day or confirmed swing points.")
+        return
+    st.dataframe(pd.DataFrame([{
+        "Price": f"{l.price:.2f}", "Where": "above" if l.side == "above" else "below", "Level": l.name,
+        "Distance (USD)": f"{l.distance:.2f}",
+        "Distance (hourly ATRs)": f"{l.distance_atr:.2f}" if l.distance_atr is not None else "—",
+    } for l in intel.levels]), hide_index=True, width="stretch")
+    st.caption(f"The nearest levels above and below the last price {intel.price:.2f}: the previous finished day's and "
+               "week's high and low, and confirmed H1 and H4 swing points. These are prices where the market turned "
+               "before; MarketLab has not tested whether they matter in future.")
+
+
 def page_analysis(paths: da.Paths) -> None:
     theme.page_header("Market analysis", "Today's gold market measured exactly as the research measures it: trend, "
-                                         "volatility and time. A description, not a trade signal.")
-    row = _latest_dataset(paths)
-    if row is None:
+                                         "volatility, structure, key levels and time. A description, not a trade "
+                                         "signal.")
+    history = combined_history(paths)
+    if history is None:
         theme.empty_state("No price history yet", "Import an M15 export first; live prices then continue it.")
         return
-    research = _research_bars(row["dataset_id"], str(paths.data_root))
-    research = research[research["time_utc"] >= research["time_utc"].max() - pd.Timedelta(days=HISTORY_DAYS)]
-    store = _store(paths)
-    status = feed_status(store) if store is not None else None
-    live = store.bars(since=research["time_utc"].min()) if store is not None else pd.DataFrame(columns=an.PRICE_COLUMNS)
-    joined = an.combine_bars(research, live)
-    snap = an.snapshot(joined.bars, now=pd.Timestamp.now(tz="UTC") if status and status.usable else None)
-
-    if status is None or not status.usable:
-        state = "NO FEED" if status is None or status.state == "NO FEED" else "STALE"
-        _banner(state, f"Not live: this analysis describes the market as of {snap.as_of:%d %b %Y %H:%M} UTC, the end "
-                       "of the newest bar available. Connect MT5 on the Live market page for live figures.")
-    else:
-        _banner("LIVE", f"Live: figures as of {snap.as_of:%d %b %H:%M} UTC. {status.message}")
+    row, joined, store = history
+    status = it.current_status(store, market_hours(paths))
+    snap = an.snapshot(joined.bars, now=pd.Timestamp.now(tz="UTC") if status.live else None)
+    market_banner(status)
+    if not status.live:
+        theme.note(f"Not live: everything below describes the market as of {snap.as_of:%d %b %Y %H:%M} UTC, the end "
+                   "of the newest finished bar available.")
 
     vol_value = f"{snap.vol_percentile:.0%} of past year" if snap.vol_percentile is not None else "—"
     theme.kpi_row([
@@ -104,6 +149,17 @@ def page_analysis(paths: da.Paths) -> None:
         st.markdown(f"- {theme.esc(line)}")
     st.caption(f"Clock now: {snap.weekday}, {snap.hour} London. Trend and volatility use completed days only (the "
                f"last one ended {snap.day_end:%d %b %H:%M} UTC); a day ends at 17:00 New York." if snap.day_end else "")
+    try:
+        clock = parse_server_timezone(load_config(paths.config_dir).sessions.broker_server_timezone)
+        intel = it.analyse(joined.bars, clock, snap.as_of)
+    except Exception as exc:
+        c.show_error(exc, paths)
+        intel = None
+    if intel is not None:
+        st.caption(f"Session: {intel.session} (the research engine's London-clock windows).")
+        _condition(intel)
+        _timeframes(intel)
+        _levels(intel)
     _daily_chart(joined.bars)
     _context_table(paths, snap)
 

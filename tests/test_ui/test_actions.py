@@ -274,7 +274,7 @@ def test_live_market_page_key_status_and_agreement(monkeypatch, tmp_path: Path, 
                        ready_config_dir).run(), PASSWORD)
     at.sidebar.radio[0].set_value("Live market").run()
     assert not at.exception, at.exception
-    assert any("Live feed: NO FEED" in m.value for m in at.markdown)
+    assert any("Market: NO FEED" in m.value for m in at.markdown)
     assert not (live_dir / "live.sqlite").exists()                      # the page never creates the database
 
     at.button(key="live_new_key").click().run()
@@ -287,17 +287,18 @@ def test_live_market_page_key_status_and_agreement(monkeypatch, tmp_path: Path, 
 
     # Deliveries copied from the imported bars (the test broker clock is UTC, so server time = UTC).
     bars = load_research_dataset(dataset_id, paths.data_root).bars.iloc[-40:]
-    def message(frame, bump=0.0):
+    def message(frame, bump=0.0, bid=2000.0):
         rows = [[int(t.value // 10**9), o, h + bump, l, c, 10, 20]
                 for t, o, h, l, c in zip(frame["time_utc"], frame["open"], frame["high"], frame["low"], frame["close"])]
         return {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": rows,
-                "quote": {"bid": 2000.0, "ask": 2000.2, "server_time": int(datetime.now(timezone.utc).timestamp()) - 5}}
+                "quote": {"bid": bid, "ask": bid + 0.2, "server_time": int(datetime.now(timezone.utc).timestamp()) - 5}}
     store = LiveStore(live_dir / "live.sqlite")
     clock = parse_server_timezone("Etc/UTC")
+    store.accept_message(message(bars.iloc[0:0], bid=1999.5), clock)           # an earlier quote: the price has moved
     assert store.accept_message(message(bars.iloc[:30]), clock).stored == 30
     at.run()
     assert not at.exception, at.exception
-    assert any("Live feed: LIVE" in m.value for m in at.markdown)
+    assert any("Market: LIVE" in m.value for m in at.markdown)
     assert any("Agreement check: PASS" in m.value and "30 of 30" in m.value for m in at.markdown)
 
     store.accept_message(message(bars.iloc[30:32], bump=1.0), clock)        # two bars that differ from the data
@@ -319,8 +320,13 @@ def test_market_analysis_page_not_live_then_live(monkeypatch, tmp_path: Path, re
                        ready_config_dir).run(), PASSWORD)
     at.sidebar.radio[0].set_value("Market analysis").run()
     assert not at.exception, at.exception
-    assert any("Live feed: NO FEED" in m.value and "as of 01 Jan 2025 00:00 UTC" in m.value for m in at.markdown)
-    table = at.dataframe[0].value
+    assert any("Market: NO FEED" in m.value for m in at.markdown)
+    assert any("as of 01 Jan 2025 00:00 UTC" in m.value for m in at.markdown)
+    frames = [d.value for d in at.dataframe]
+    timeframes = next(f for f in frames if "Timeframe" in f.columns)
+    assert list(timeframes["Timeframe"]) == ["15 minutes", "1 hour", "4 hours", "Daily"]
+    assert any("Market condition:" in h.value for h in at.subheader)
+    table = next(f for f in frames if "Past trades" in f.columns)
     assert set(table["Strategy"]) == {"MLH-2"} and len(table) == 5
     assert table["Past trades"].sum() > 0
 
@@ -329,13 +335,14 @@ def test_market_analysis_page_not_live_then_live(monkeypatch, tmp_path: Path, re
     start = pd.Timestamp(now).floor("15min") - pd.Timedelta(hours=2)
     rows = [[int((start + pd.Timedelta(minutes=15 * i)).value // 10**9), 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]
             for i in range(4)]
-    LiveStore(live_dir / "live.sqlite").accept_message(
-        {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": rows,
-         "quote": {"bid": 2100.4, "ask": 2100.6, "server_time": int(now.timestamp()) - 5}},
-        parse_server_timezone("Etc/UTC"))
+    for bid, sent in ((2100.1, []), (2100.4, rows)):                           # the price moved between messages
+        LiveStore(live_dir / "live.sqlite").accept_message(
+            {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": sent,
+             "quote": {"bid": bid, "ask": bid + 0.2, "server_time": int(now.timestamp()) - 5}},
+            parse_server_timezone("Etc/UTC"))
     at.run()
     assert not at.exception, at.exception
-    assert any("Live feed: LIVE" in m.value for m in at.markdown)
+    assert any("Market: LIVE" in m.value for m in at.markdown)
     assert any("no bars, not filled in" in m.value for m in at.markdown)        # 2025 to now: reported gap
     assert any(">4<" in m.value or "4</span>" in m.value for m in at.markdown)   # 4 live bars added
 
@@ -408,6 +415,8 @@ def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path
     warnings = [w.value for w in at.warning]
     assert len(warnings) == 2 and all("FAILED the 2020-2022 out-of-sample check" in w for w in warnings)  # card + ticket
     assert any("Failed out-of-sample check" in m.value for m in at.markdown)        # badge on the card
+    assert any(e.label == "The market at the signal" for e in at.expander)        # context as of the signal bar
+    assert any("Market condition at the signal:" in m.value for m in at.markdown)
     save = next(b for b in at.button if b.key == "prep_save")
     assert save.disabled
 
