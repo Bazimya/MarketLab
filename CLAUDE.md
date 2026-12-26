@@ -7,6 +7,8 @@
 > - Changes to this file are project decisions and must be recorded in `docs/DECISIONS.md`.
 >
 > Adopted 2026-12-22. This version replaces the earlier master instructions adopted the same day (see `docs/DECISIONS.md`, "Master instructions replaced"). Below is the owner's text, kept as supplied.
+>
+> **Product direction since 2026-12-26:** read `docs/PRODUCT_VISION.md` next. It is the owner's permanent product vision and extends the scope below: continuous automated research, strategy discovery, live intelligence and a trade-approval workflow. Where the scope lists here conflict with it, the vision governs. The research integrity rules (section 6) and the bans on automatic order execution and in-app LLM calls are unchanged. See `docs/DECISIONS.md`, "Permanent product vision adopted".
 
 ---
 
