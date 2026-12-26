@@ -123,7 +123,8 @@ def _candidate_detail(row: dict[str, Any], queue: ResearchQueue, plan) -> None:
         checks = pd.DataFrame(res.get("checks") or [])
         if not checks.empty:
             checks["passed"] = checks["passed"].map({True: "yes", False: "NO"})
-            checks["actual"] = checks["actual"].map(lambda v: theme.num(v, 3) if isinstance(v, float) else v)
+            checks["actual"] = checks["actual"].map(lambda v: theme.num(v, 3) if isinstance(v, float) else ("—" if v is None else str(v)))
+            checks["required"] = checks["required"].map(str)     # numbers and words mixed: shown as text
             st.dataframe(checks.rename(columns=str.capitalize), hide_index=True, use_container_width=True)
         if res.get("windows"):
             st.caption("Screening windows: " + "; ".join(
