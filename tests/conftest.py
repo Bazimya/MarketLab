@@ -83,6 +83,9 @@ def ready_config_dir(config_dir: Path) -> Path:
         }
         d["acceptance_criteria"].update({"status": "fixed", "fixed_on": "2026-12-22", "min_trades": 30,
                                          "min_profit_factor": 1.1, "min_expectancy_r": 0.05, "max_drawdown_percent": 25.0})
+        # The real automated-research plan uses 2020-2025 dates that clash with these TEST-ONLY periods;
+        # tests of the research engine add their own test plan (tests/test_research/test_research_engine.py).
+        d.pop("automated_research", None)
 
     edit_yaml(config_dir / "research.yaml", research)
     return config_dir

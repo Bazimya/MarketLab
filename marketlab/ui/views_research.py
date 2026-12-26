@@ -459,6 +459,9 @@ def _record(record: dict[str, Any], group: catalog.ExperimentGroup, settings: di
 # --- experiments ------------------------------------------------------------------------------------------------------------------
 
 
+MANUAL = "All except automated research"
+
+
 def page_experiments(paths: da.Paths) -> None:
     theme.page_header("Experiments", "Every research experiment ever run, failed ones included. Nothing is deleted.")
     groups = c.groups(paths)
@@ -469,12 +472,15 @@ def page_experiments(paths: da.Paths) -> None:
     f1, f2, f3, f4 = st.columns([2, 1, 1, 1])
     query = f1.text_input("Search", placeholder="name, strategy or dataset", key="exp_query")
     strategy = f2.selectbox("Strategy", ["All"] + sorted({g.strategy for g in groups}), key="exp_strategy")
-    kind = f3.selectbox("Kind", ["All", catalog.KIND_VALIDATION, catalog.KIND_HOLDOUT, catalog.KIND_OUT_OF_SAMPLE,
-                                  catalog.KIND_BACKTEST],
-                        key="exp_kind")
+    kind = f3.selectbox("Kind", [MANUAL, "All", catalog.KIND_VALIDATION, catalog.KIND_HOLDOUT, catalog.KIND_OUT_OF_SAMPLE,
+                                  catalog.KIND_BACKTEST, catalog.KIND_AUTOMATED],
+                        key="exp_kind",
+                        help="Automated research runs (hundreds of candidates) are hidden unless chosen here; the "
+                             "Research Centre page summarises them.")
     verdict = f4.selectbox("Verdict", ["All", "PASS", "FAIL", "INCONCLUSIVE", "INVALID", "No verdict"], key="exp_verdict")
     shown = [g for g in groups
-             if (strategy == "All" or g.strategy == strategy) and (kind == "All" or g.kind == kind)
+             if (strategy == "All" or g.strategy == strategy)
+             and (kind == "All" or g.kind == kind or (kind == MANUAL and g.kind != catalog.KIND_AUTOMATED))
              and (verdict == "All" or (g.verdict or "No verdict") == verdict)
              and (not query or query.lower() in f"{g.name} {g.dataset_id} {labels.get(g.dataset_id, '')}".lower())]
     if not shown:

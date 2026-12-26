@@ -23,6 +23,7 @@ KIND_VALIDATION = "Validation"
 KIND_HOLDOUT = "Final holdout"
 KIND_BACKTEST = "Backtest"
 KIND_OUT_OF_SAMPLE = "Out-of-sample check"
+KIND_AUTOMATED = "Automated research"
 
 HEADLINE_METRICS = ("trades", "net_profit", "profit_factor", "expectancy_r", "win_rate", "max_drawdown_percent")
 
@@ -46,6 +47,8 @@ def role(record: dict[str, Any]) -> str:
         return "Final holdout summary"
     if low.startswith("out-of-sample check summary"):
         return "Out-of-sample check summary"
+    if low.startswith("automated research summary"):
+        return "Automated research summary"
     if low.startswith("backtest"):
         match = _QUOTED.match(notes)
         return f'Backtest "{match.group(1)}"' if match else "Backtest"
@@ -61,6 +64,8 @@ def role(record: dict[str, Any]) -> str:
         return pretty[text]
     if text.startswith("walk-forward fold"):
         return "Walk-forward " + text[len("walk-forward "):]
+    if text.startswith("Automated research "):
+        return text[len("Automated research "):].capitalize()
     if text.startswith("out-of-sample, "):
         return "Out-of-sample period, " + text[len("out-of-sample, "):]
     if text.startswith("validation, "):
@@ -142,6 +147,8 @@ def group_experiments(records: list[dict[str, Any]]) -> list[ExperimentGroup]:
             kind = KIND_HOLDOUT
         elif r == "Out-of-sample check summary":
             kind = KIND_OUT_OF_SAMPLE
+        elif r == "Automated research summary":
+            kind = KIND_AUTOMATED
         else:
             kind = KIND_BACKTEST
         strategy = f"{record['strategy_name']} v{record['strategy_version']}"

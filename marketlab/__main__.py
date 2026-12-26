@@ -156,6 +156,11 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser("opportunities-scan",
                         help="look for live trade opportunities once and record any new ones (run by a server timer)")
 
+    rc = commands.add_parser("research-cycle",
+                             help="run one cycle of the continuous research engine (run by a server timer)")
+    rc.add_argument("--max-jobs", type=int, default=None, help="at most this many jobs (default: the plan's limit)")
+    commands.add_parser("research-status", help="what the research engine has done and what it will do next")
+
     pw = commands.add_parser("ui-password", help="set the dashboard password (only a hash is stored)")
     pw.add_argument("--env-file", type=Path, default=PROJECT_ROOT / ".env")
     pw.add_argument("--print-only", action="store_true", help="print the hash instead of writing it to .env")
@@ -312,6 +317,42 @@ def _run_oos_command(args: argparse.Namespace, config: MarketLabConfig) -> int:
     return 0
 
 
+def _run_research_command(args: argparse.Namespace, config: MarketLabConfig) -> int:
+    from marketlab.research import engine
+    from marketlab.ui.data_access import Paths
+
+    paths = Paths.from_environment()
+    plan = config.research.automated_research
+    if plan is None:
+        print("config/research.yaml has no automated_research plan: the research engine is off")
+        return 2
+    if args.command == "research-cycle" and args.max_jobs is not None:
+        if args.max_jobs < 1:
+            raise ValueError("--max-jobs must be at least 1")
+        plan.schedule.max_jobs_per_cycle = min(args.max_jobs, plan.schedule.max_jobs_per_cycle)
+    try:
+        ctx = engine.context_for(config, paths.db_path, paths.data_root, paths.report_dir)
+        report = engine.run_cycle(ctx) if args.command == "research-cycle" else None
+    except engine.EngineNotReady as exc:
+        print(f"research engine not ready: {exc}")
+        return 2
+    if report is not None:
+        verdicts = ", ".join(f"{r['candidate']} {r['kind']}: {r['verdict']}" for r in report.ran) or "no jobs"
+        print(f"research cycle: {len(report.ran)} job(s) ({verdicts}); recovered {len(report.recovered)}; "
+              f"queued {report.planned.get('hypotheses', 0)} hypotheses, {report.planned.get('validations', 0)} "
+              f"validations; stopped: {report.stopped_because}")
+        return 0
+    ov = engine.overview(ctx.queue, plan.schedule.max_attempts, plan.multiple_testing.validation_budget)
+    print(f"Candidates: {ov['candidates']} ({ov['screened']} tested, {ov['rejected']} rejected, "
+          f"{ov['awaiting_validation']} waiting for validation, {ov['awaiting_forward_test']} waiting for a forward test)")
+    print(f"Jobs: {ov['jobs_running']} running, {ov['jobs_queued']} queued, {ov['jobs_finished_today']} finished today, "
+          f"{ov['jobs_failed_today']} failed today")
+    print(f"Validation budget: {ov['budget_used']} of {ov['budget']} used")
+    for a in ctx.queue.activity(10):
+        print(f"  {a['occurred_at']}  {a['message']}")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     logger = setup_logging(args.log_dir)
@@ -342,6 +383,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             state = "checks passed" if result.usable else "checks FAILED: " + " | ".join(result.problems)
             print(f"{result.now:%Y-%m-%d %H:%M:%S} UTC: {len(result.opportunities)} opportunity(ies) in the last 24 h, "
                   f"{result.new_records} new; {state}")
+        elif args.command in ("research-cycle", "research-status"):
+            return _run_research_command(args, config)
         elif args.command == "feed-serve":
             import os
 

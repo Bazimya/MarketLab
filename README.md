@@ -149,6 +149,29 @@ touches the final holdout. A PASS is extra evidence only; a FAIL counts against 
 
 Datasets resampled inside MarketLab (for example M15 built from M1) aren't accepted yet. Export M15 directly from MT5.
 
+### Continuous research engine
+
+MarketLab researches new strategy ideas by itself (`docs/PRODUCT_VISION.md`). On the server a timer runs a
+**research cycle** every 30 minutes; each cycle plans hypotheses, tests them, learns from the failures and records
+everything. The plan is fixed in `config/research.yaml` (`automated_research`) and follows the strict option the
+owner chose on 2026-12-26:
+
+1. **Screening** (2020-05 to 2025-04, full costs, 1.5x spread, five time windows). Many candidates are screened,
+   so passing here is not evidence of an edge.
+2. **Validation** (the validation period) with the fixed acceptance criteria, cost stress, and a multiple-testing
+   bar (z of at least 3.09) that keeps the chance of any lucky pass across the 50-candidate budget at 5% or less.
+3. **Forward test** on live data recorded after the candidate was frozen, before it can be offered for approval.
+
+Candidates are built from exact rule templates (`marketlab/strategies/templates.py`: breakout, Asian-range
+breakout, trend pullback, failed-break reversal, momentum, with session, trend and volatility filters, stops
+and targets). They never change MLH-1/2/3, never read the final holdout, and are never shown as trade
+opportunities. Run a cycle by hand or see the state:
+
+```bash
+.venv/bin/python -m marketlab research-cycle --max-jobs 5
+.venv/bin/python -m marketlab research-status
+```
+
 ## The MarketLab application (web interface)
 
 A private, password-protected research application. Everything it shows comes from stored records;
@@ -157,6 +180,7 @@ every button calls the same tested engine code as the commands above.
 | Page | What you do there |
 |---|---|
 | Dashboard | See datasets, strategies, experiments, the latest verdicts, data-quality warnings and readiness |
+| Research Centre | What the research engine is doing: jobs running and queued, experiments today, hypotheses tested and rejected, candidates waiting for validation or a forward test, the validation budget, the activity history, what runs next, and every candidate with its exact rules, question, difference from earlier candidates and test results. Counted from records only |
 | Datasets | Search and open datasets: date coverage, candle count, quality report, price charts, suitability per strategy |
 | Import data | Upload an export, choose instrument, bar size and server timezone, match the columns, preview, check, import. Every attempt is listed in the import history |
 | Strategies | The strategy library: plain-English rules, parameters, research so far. EDGE v2.1 is listed as not available (rules unrecovered) |
@@ -171,7 +195,7 @@ every button calls the same tested engine code as the commands above.
 | Backtest | Guided single backtest: strategy, dataset, period, capital, risk, harsher-only costs, review, run |
 | Validation | The full test that gives a verdict (walk-forward, cost stress, sensitivity), using your fixed settings |
 | Results | Equity curve, drawdown, trade history, every metric with an explanation, long/short, by year and month |
-| Experiments | Every experiment with a readable name, filters, details and side-by-side comparison |
+| Experiments | Every experiment with a readable name, filters, details and side-by-side comparison (automated research runs are hidden unless chosen in the Kind filter) |
 | Settings | Settings grouped by topic, each marked required, optional or assumption |
 | Holdout log | Every opening or retirement of the final holdout |
 

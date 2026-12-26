@@ -319,6 +319,80 @@ class OutOfSampleCheck(StrictModel):
         return self
 
 
+class ScreeningRule(StrictModel):
+    """Stage 1 of automated research: a cheap first test on older data. NOT the acceptance criteria."""
+
+    min_trades: int = Field(ge=1)
+    min_profit_factor: float = Field(gt=0)
+    min_expectancy_r: float
+    max_drawdown_percent: float = Field(gt=0, le=100)
+    consistency_windows: int = Field(ge=2)          # the screening period cut into this many equal time windows
+    min_positive_windows: int = Field(ge=1)          # windows whose average result per trade (R) is above zero
+    stress_spread_multiplier: float = Field(gt=1)    # the average result must stay above zero at this spread
+
+    @model_validator(mode="after")
+    def _windows(self) -> "ScreeningRule":
+        if self.min_positive_windows > self.consistency_windows:
+            raise ValueError("min_positive_windows can't exceed consistency_windows")
+        return self
+
+
+class MultipleTesting(StrictModel):
+    """Stage 2 bar for automated candidates: every candidate judged on the validation period raises the chance that
+    one passes by luck, so each needs a statistical result strong enough for the whole budget (Bonferroni)."""
+
+    family_alpha: float = Field(gt=0, lt=1)          # chance of ANY lucky pass across the whole budget
+    validation_budget: int = Field(ge=1)              # most candidates ever judged on this validation period
+
+
+class ResearchSchedule(StrictModel):
+    max_jobs_per_cycle: int = Field(ge=1)
+    max_minutes_per_cycle: float = Field(gt=0)
+    queued_screens: int = Field(ge=1)                 # keep this many new hypotheses waiting in the queue
+    stale_job_minutes: float = Field(gt=0)            # a job "running" longer than this is recorded abandoned
+    max_attempts: int = Field(ge=1)
+
+
+class Refinement(StrictModel):
+    """Learning step: a candidate that lost in one market condition gets ONE refined child that skips it."""
+
+    min_parent_trades: int = Field(ge=1)
+    min_condition_trades: int = Field(ge=1)
+    max_depth: int = Field(ge=0)
+
+
+class AutomatedResearch(StrictModel):
+    """The continuous research engine's fixed plan (owner decision 2026-12-26, strict option).
+
+    Stage 1 screening on `screening`; stage 2 validation on periods.validation with the fixed acceptance criteria
+    plus the multiple-testing bar; stage 3 a forward test on live data after the rules were frozen. Fixed before any
+    automated candidate is tested; changes only through a recorded owner decision.
+    """
+
+    status: Literal["fixed"]
+    fixed_on: date
+    approved_by: str
+    dataset_id: str
+    warmup_from: date
+    screening: Period
+    screening_rule: ScreeningRule
+    multiple_testing: MultipleTesting
+    validation_stress_multipliers: list[float]
+    forward_test_min_trades: int = Field(ge=1)
+    schedule: ResearchSchedule
+    refinement: Refinement
+
+    @model_validator(mode="after")
+    def _complete(self) -> "AutomatedResearch":
+        if not self.screening.is_set():
+            raise ValueError("automated_research.screening needs start and end")
+        if self.warmup_from > self.screening.start:  # type: ignore[operator]
+            raise ValueError("automated_research.warmup_from must be on or before screening.start")
+        if any(m <= 1 for m in self.validation_stress_multipliers):
+            raise ValueError("validation_stress_multipliers are spread multipliers above 1")
+        return self
+
+
 class ResearchConfig(StrictModel):
     account: AccountSettings = Field(default_factory=AccountSettings)
     periods: ResearchPeriods = Field(default_factory=ResearchPeriods)
@@ -326,6 +400,18 @@ class ResearchConfig(StrictModel):
     acceptance_criteria: AcceptanceCriteria = Field(default_factory=AcceptanceCriteria)
     restrictions: list[str] = Field(default_factory=list)
     out_of_sample_checks: list[OutOfSampleCheck] = Field(default_factory=list)
+    automated_research: Optional[AutomatedResearch] = None
+
+    @model_validator(mode="after")
+    def _automated_research_periods(self) -> "ResearchConfig":
+        auto, val, hold = self.automated_research, self.periods.validation, self.periods.holdout
+        if auto is None:
+            return self
+        if val.is_set() and auto.screening.end >= val.start:  # type: ignore[operator]
+            raise ValueError("automated_research.screening must end before the validation period starts")
+        if hold.overlaps(auto.warmup_from, auto.screening.end):  # type: ignore[arg-type]
+            raise ValueError("automated_research.screening touches the final holdout")
+        return self
 
     @model_validator(mode="after")
     def _checks_on_unseen_data(self) -> "ResearchConfig":

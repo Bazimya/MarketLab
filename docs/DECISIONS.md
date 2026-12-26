@@ -22,8 +22,8 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
 | Live feed | Working when MT5 runs on the owner's Mac. **Stalled since 2026-12-24** (holiday and weekend market closure); MT5 and the feed script must be restarted when the market reopens |
 | Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
-| Tests | 491 passing (2026-12-25), deployed revision `665c0db` |
-| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`): continuous research, live intelligence, trade approval. Next: Priority 2, the continuous research engine, once its design is approved |
+| Tests | 549 passing (2026-12-26) |
+| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". Next: Priority 3, live intelligence |
 | Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); decide on turning off root password logins on the server (see "Dashboard deployment on the owner's VPS") |
 
 ---
@@ -1430,3 +1430,65 @@ The warning is also kept in each newly recorded opportunity's research basis (fo
 **Alternatives considered:** keeping the original out-of-scope list. That is not possible: the owner has extended the scope in writing.
 
 **Impact:** The priorities in vision section 13 set the order of work. The continuous research engine (Priority 2) comes next, after its design is approved (see the next entry when it is recorded).
+
+---
+
+### Decision: Continuous research engine (Priority 2), strict option
+
+**Date:** 2026-12-26
+
+**Decision:** The owner chose the strict option ("go with the strict option, commit and start building"). MarketLab now researches new hypotheses by itself, on a fixed plan recorded before any automated candidate was tested (`config/research.yaml`, `automated_research`, status fixed 2026-12-26).
+
+**Candidates:**
+- **Building blocks:** each candidate is one exact combination of rule templates (`marketlab/strategies/templates.py`, template version 1, M15 bars, London clock).
+  - Entry family: breakout of the previous N bars, Asian-range breakout, trend pullback to an N-bar average, failed-break reversal of yesterday's high/low, or N-bar momentum.
+  - Session (Asia, London morning, New York overlap); trend filter (none / with / against the daily trend); volatility filter (any / not low / not high).
+  - Stop = k × ATR(14); target = r × the stop; time exit 20:00 London; one trade per day.
+- **Shared definitions:** the daily trend and volatility regime use the Insights page definitions (`conditions.daily_context`).
+- **Identity:** each candidate gets an id (C0001…) and a fingerprint of its rules. The same rules are never recorded twice, and a different rule is a different candidate. Candidates are not approved strategies: they are never shown as trade opportunities and never change MLH-1/2/3.
+- **Coverage plan:** fixed, 513 hypotheses, families interleaved. Round 1 (171) uses a 2 × ATR stop; round 2 (342) uses 1 and 3 × ATR stops. Targets are 0.5R, 1R and 2R.
+- **Learning:** a failed candidate gets at most one refined child, one level deep. That happens only when one condition clearly lost while the rest did better: low or high volatility, or with or against the trend, at least 40 trades each, from a parent with at least 150 trades. The child is recorded with the parent's numbers as its question, labelled as found on screening data.
+
+**Stages:**
+1. **Screening** on 2020-05-04 to 2025-04-09 (warm-up from 2020-03-30), dataset `XAUUSD_M15_be69624cea_e838f8f7`. Requirements:
+   - at least 200 trades;
+   - profit factor of at least 1.1 and expectancy of at least 0.02R, after costs;
+   - drawdown of at most 30%;
+   - a positive average in at least 4 of 5 equal time windows;
+   - expectancy above 0 at 1.5× spread.
+
+   The windows are computed from the base run's trades by entry time. Passing is not evidence: hundreds of candidates are screened.
+2. **Validation** on the validation period (2025-04-10 to 2026-02-16). Requirements:
+   - the fixed acceptance criteria, unchanged;
+   - expectancy above 0 at 1.5× spread, with runs at 1×, 1.5× and 2×;
+   - a **multiple-testing bar**: a one-sided z of at least 3.09 for the average R. This is the Bonferroni correction for a family-wise 5% across a **fixed budget of 50** validations.
+
+   Validations wait until no screening is queued, then go best-screened-first, so the budget goes to the strongest candidates. When the budget is used up, further screened candidates are recorded as "budget used up": they can't be judged on this validation period.
+3. **Forward test:** a candidate that passes validation must then pass the acceptance criteria on live data recorded after it was frozen (at least 50 trades) before it can be offered for approval. The forward-test runner is not built yet; it is built when the first candidate reaches that stage. Until then such a candidate shows as "waiting for its forward test".
+
+**Data and integrity:**
+- The bars handed to candidates are cut before the final holdout's first day.
+- Every backtest goes through `run_experiment`'s holdout guard.
+- Nothing reads the live opportunity record or the trade journal. The validation period was used before to judge MLH-1/2/3, but no candidate's rules were chosen on it.
+
+**Job system:**
+- **Tables:** four append-only tables in the experiment database (`marketlab/research/queue.py`): candidates, jobs, job events and the activity history. Triggers refuse every edit and deletion.
+- **States from events:** a job's state comes from its events (queued, running, done, gave up). Claiming happens in one write transaction, and only one cycle runs at a time (file lock).
+- **Recovery:** a job "running" for over 60 minutes is recorded as abandoned and retried. A failed job is retried in the next cycle, at most 3 attempts.
+- **Experiments:** each stage records a summary experiment plus one experiment per cost run. They are grouped as "Automated research" and hidden from the Experiments page unless chosen in the Kind filter.
+
+**Running it:**
+- **Server:** `marketlab-research.timer` runs `research-cycle` every 30 minutes (:05 and :35) with at most 30 jobs or 20 minutes. It has low CPU and I/O priority, one core at most, a 2 GB memory limit and no network.
+- **Command line:** `research-cycle [--max-jobs N]` and `research-status`.
+- **Cost:** one job takes about 8 seconds and writes about 0.9 MB of reports, so the full coverage plan adds roughly 0.5 GB.
+
+**Research Centre page:** jobs running and queued, experiments and new hypotheses today, hypotheses tested and rejected, candidates awaiting validation or a forward test, strategies with research support, the validation budget, the activity history, what runs next, a table of every candidate, and per candidate its question, difference, exact rules and stage results. Every number is counted from the records, and the page creates nothing.
+
+**Correction made while building:** the first draft of the plan's comment stated z ≥ 3.29. That is the two-sided value; the test is one-sided, so the bar is 3.09. The code always computed 3.09, a test pins it, and the comment is corrected.
+
+**Alternatives considered:** the faster option, where the owner approves right after validation. It was not chosen: a strategy that only got lucky would reach the owner far more often. In-app AI hypothesis generation was also rejected: it is out of scope and costs money.
+
+**Impact:**
+- The aspirational 80% win rate is reported for every candidate, never used as a pass rule.
+- Approved strategies remain MLH-1/2/3 only; none has research support.
+- The validation budget is a finite resource for this validation period. A new validation period (for example newer data) would need a recorded decision.

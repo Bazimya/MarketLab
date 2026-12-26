@@ -119,6 +119,7 @@ def _set_periods(dev, val, hold):
             "holdout": {"start": hold[0], "end": hold[1]},
         }
         d["out_of_sample_checks"] = []     # these tests are about period order only (checks have their own tests)
+        d.pop("automated_research", None)  # likewise: the research plan's own date rules are tested in test_research_engine
 
     return change
 

@@ -1,0 +1,11 @@
+# Runs a research cycle every 30 minutes. A cycle stops after the plan's job or time limit
+# (config/research.yaml, automated_research.schedule); only one cycle runs at a time.
+[Unit]
+Description=MarketLab research cycle, every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:05,35:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

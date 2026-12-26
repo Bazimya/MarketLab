@@ -1,0 +1,39 @@
+# One cycle of the continuous research engine (docs/PRODUCT_VISION.md section 3). Started every 30 minutes by
+# marketlab-research.timer. Installed to /etc/systemd/system/ by deploy/deploy_dashboard.sh.
+#
+# It plans hypotheses, backtests them on the imported history and records every result in the experiment database.
+# It never touches the approved strategies, the final holdout or live trading records, and it has no network: no
+# orders, no broker connection. Low CPU priority and one core at most, so the dashboard and the other sites on this
+# server stay responsive.
+
+[Unit]
+Description=MarketLab research cycle
+
+[Service]
+Type=oneshot
+User=marketlab
+Group=marketlab
+WorkingDirectory=/opt/marketlab/app
+Environment=HOME=/var/lib/marketlab
+Environment=MARKETLAB_DATA_ROOT=/var/lib/marketlab/data
+Environment=MARKETLAB_DB_PATH=/var/lib/marketlab/db/marketlab.sqlite
+Environment=MARKETLAB_REPORT_DIR=/var/lib/marketlab/reports
+Environment=MARKETLAB_LIVE_DIR=/var/lib/marketlab/live
+ExecStart=/opt/marketlab/venv/bin/python -m marketlab --log-dir /var/lib/marketlab/logs research-cycle
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=2G
+TimeoutStartSec=40min
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateNetwork=true
+ReadWritePaths=/var/lib/marketlab
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true

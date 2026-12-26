@@ -69,3 +69,44 @@ out_of_sample_checks:
       Verdicts use the fixed acceptance_criteria above, unchanged. A PASS is extra supporting evidence only and
       does not replace the forward test; a FAIL counts against the strategy. No strategy is changed because of it.
       Caveat: MarketLab never used this data, but the rule ideas came from general trading knowledge.
+
+# The continuous research engine's fixed plan (docs/PRODUCT_VISION.md section 3; owner decision 2026-12-26, strict
+# option; docs/DECISIONS.md "Continuous research engine"). FIXED before any automated candidate was tested. Changing
+# it later needs a recorded owner decision. It never touches MLH-1/2/3, the final holdout or live results.
+automated_research:
+  status: fixed
+  fixed_on: 2026-12-26
+  approved_by: "owner, 2026-12-26 ('go with the strict option, commit and start building')"
+  dataset_id: XAUUSD_M15_be69624cea_e838f8f7   # JustMarkets XAUUSD.m M15 from 2020-03-30
+  warmup_from: 2020-03-30
+  # Stage 1, screening: a first, cheap test. Passing it is NOT evidence of an edge (many candidates are screened).
+  screening:
+    start: 2020-05-04
+    end: 2025-04-09          # the day before the validation period
+  screening_rule:
+    min_trades: 200
+    min_profit_factor: 1.1
+    min_expectancy_r: 0.02
+    max_drawdown_percent: 30.0
+    consistency_windows: 5   # the screening period cut into 5 equal time windows...
+    min_positive_windows: 4  # ...at least 4 must have a positive average result per trade
+    stress_spread_multiplier: 1.5   # and the average result must stay above zero at 1.5x spread
+  # Stage 2, validation (periods.validation): the fixed acceptance_criteria above, PLUS:
+  multiple_testing:
+    family_alpha: 0.05       # at most a 5% chance that ANY of the budgeted candidates passes by luck...
+    validation_budget: 50    # ...across at most 50 candidates ever judged on this validation period (Bonferroni:
+                             # each needs a one-sided z-score of at least 3.09 for its average result per trade)
+  validation_stress_multipliers: [1.5]   # the average result must also stay above zero at these spreads
+  # Stage 3, forward test: a candidate that passes stage 2 is frozen and must then pass the acceptance criteria on
+  # live data recorded AFTER it was frozen, with at least this many trades, before it is offered for approval.
+  forward_test_min_trades: 50
+  schedule:
+    max_jobs_per_cycle: 30
+    max_minutes_per_cycle: 20
+    queued_screens: 10       # new hypotheses kept waiting in the queue
+    stale_job_minutes: 60    # a job still "running" after this is recorded as abandoned and retried
+    max_attempts: 3
+  refinement:                # learning: a candidate that lost in one market condition gets one child skipping it
+    min_parent_trades: 150
+    min_condition_trades: 40
+    max_depth: 1

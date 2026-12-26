@@ -26,7 +26,7 @@ from dotenv import load_dotenv  # noqa: E402
 from marketlab.ui import auth  # noqa: E402
 from marketlab.ui import data_access as da  # noqa: E402
 from marketlab.ui import theme  # noqa: E402
-from marketlab.ui import views_analysis, views_insights, views_journal, views_live, views_opportunities, views_outcomes, views_proposals, views_research, views_versions, views_workspace  # noqa: E402
+from marketlab.ui import views_analysis, views_insights, views_journal, views_live, views_opportunities, views_outcomes, views_proposals, views_research, views_research_centre, views_versions, views_workspace  # noqa: E402
 from marketlab.ui.common import DISCLAIMER  # noqa: E402
 
 # Settings file (default: the project's .env). The server's own environment always wins over the file.
@@ -75,6 +75,7 @@ def login_gate() -> bool:
 
 PAGES = {
     "Dashboard": views_workspace.page_dashboard,
+    "Research Centre": views_research_centre.page_research_centre,
     "Datasets": views_workspace.page_datasets,
     "Import data": views_workspace.page_import,
     "Strategies": views_research.page_strategies,
