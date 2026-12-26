@@ -79,3 +79,15 @@ def trading_models(paths: da.Paths):
     instrument = InstrumentModel.from_spec(spec)
     costs = CostModel(spec, instrument, parse_server_timezone(config.sessions.broker_server_timezone))
     return instrument, costs, float(config.research.account.risk_per_trade_percent)
+
+
+def account_limits(paths: da.Paths):
+    """The configured account limits for live trades, and the broker's server clock (whose day they count)."""
+    from marketlab.config import load_config
+    from marketlab.risk.limits import Limits
+    from marketlab.timeutils import parse_server_timezone
+
+    config = load_config(paths.config_dir)
+    a = config.research.account
+    return (Limits(a.daily_loss_limit_percent, a.max_open_risk_percent, a.max_open_positions),
+            parse_server_timezone(config.sessions.broker_server_timezone))

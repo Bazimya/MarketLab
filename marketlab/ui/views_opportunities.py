@@ -2,8 +2,9 @@
 
 Presentation only. The checks, detection and the record are in marketlab/live/opportunities.py, and the scan that
 gathers their inputs is marketlab/live/scanner.py (the server timer runs the same scan every minute). No position
-size is worked out only in "Prepare a trade" (stage 7, marketlab/live/preparation.py); nothing places an order,
-and there is no win/loss result for live opportunities (they fall in the reserved holdout).
+size is worked out only in "Prepare and decide" (stage 7, marketlab/live/preparation.py), checked against the account
+limits (marketlab/risk/limits.py) and approved or rejected by the owner (marketlab/live/approvals.py). Nothing places
+an order, and there is no win/loss result for live opportunities (they fall in the reserved holdout).
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ import pandas as pd
 import streamlit as st
 
 from marketlab.config import load_config
+from marketlab.live import approvals as ap
 from marketlab.live import intelligence as it
+from marketlab.live import journal as j
 from marketlab.live import opportunities as op
 from marketlab.live import preparation as prep
 from marketlab.live import scanner
@@ -22,6 +25,7 @@ from marketlab.ui import actions
 from marketlab.ui import data_access as da
 from marketlab.ui.views_live import combined_history, market_banner, market_hours
 from marketlab.ui import theme
+from marketlab.risk.limits import AccountCheck, Limits
 
 LONDON = "Europe/London"
 STATE_STYLE = {op.ENTRY_NOW: "ok", op.ENTRY_PASSED: "warning", op.ENDED: "neutral"}
@@ -184,9 +188,10 @@ def page_opportunities(paths: da.Paths) -> None:
 
 
 def _prepare(paths: da.Paths) -> None:
-    st.subheader("Prepare a trade")
+    st.subheader("Prepare and decide")
     st.caption("Turns an opportunity into the exact MT5 order: lot size from your balance and risk, stop, target and "
-               "when to close. MarketLab places no order; you enter it in MT5 yourself, or not at all.")
+               "when to close, checked against your account limits. Then you approve or reject it. MarketLab places "
+               "no order; you enter it in MT5 yourself, or not at all.")
     result = scanner.run(paths, record=False)
     choices = [o for o in (result.opportunities if result else []) if o.state(result.now) != op.ENDED]
     if not choices:
@@ -245,16 +250,32 @@ def _prepare(paths: da.Paths) -> None:
     st.caption(" ".join(t.cost_notes) + " Not checked: margin and the broker's minimum stop distance; MT5 shows both "
                "in its order window.")
 
-    if not actions.actions_enabled():
-        st.info("Saving is switched off on this copy of MarketLab (MARKETLAB_UI_ACTIONS=off).")
-    elif st.button("Save this ticket", disabled=not t.usable, key="prep_save",
-                   help="Keeps this ticket permanently so the real trade can be linked to it later. It places no order."):
-        pid = log.save(t, result.now)
-        st.success(f"Saved as ticket {pid}. Nothing was sent to MT5.")
+    st.markdown("**This setup is cancelled if**")
+    st.markdown("\n".join(f"- {theme.esc(line)}" for line in t.invalidated_if()))
 
+    limits, clock = scanner.account_limits(paths)
+    book = j.Journal(paths.live_dir / op.LOG_FILE)
+    account = ap.account_check(book.trades(), result.now, clock, balance, t.loss_at_stop or 0.0, limits,
+                               instrument, costs)
+    _account_panel(account, limits)
+    _decide(paths, o, t, account, result.now)
+
+    decisions = ap.DecisionLog(paths.live_dir / op.LOG_FILE).entries()
+    if not decisions.empty:
+        st.markdown("**Your decisions**")
+        st.dataframe(pd.DataFrame({
+            "Decided (UTC)": decisions["decided_at"].dt.strftime("%d %b %H:%M"),
+            "Strategy": decisions["strategy"] + " v" + decisions["version"],
+            "Side": decisions["direction"].map({"long": "BUY", "short": "SELL"}),
+            "Decision": decisions["decision"],
+            "Reason": decisions["reason"].fillna(""),
+            "Note": decisions["note"],
+            "Ticket": decisions["preparation_id"].astype("Int64").astype(str).replace("<NA>", ""),
+        }), hide_index=True, width="stretch")
     saved = log.entries()
     if not saved.empty:
-        st.markdown("**Saved tickets**")
+        st.markdown("**Saved tickets** (each approval saves one; tickets before 26 Dec 2026 were saved without a "
+                    "decision)")
         st.dataframe(pd.DataFrame({
             "Ticket": saved["preparation_id"],
             "Saved (UTC)": saved["saved_at"].dt.strftime("%d %b %H:%M"),
@@ -266,3 +287,63 @@ def _prepare(paths: da.Paths) -> None:
             "Target": saved["target"].round(2),
             "Risk (USD)": saved["loss_at_stop"].round(2),
         }), hide_index=True, width="stretch")
+
+
+def _account_panel(a: AccountCheck, limits: Limits) -> None:
+    st.markdown("**Your account limits** (from the trades in your journal and config/research.yaml)")
+    if a.ok:
+        theme.verdict_banner("PASS", ["This trade fits every account limit."], kind="Account limits")
+    else:
+        theme.verdict_banner("FAIL", a.refusals, kind="Account limits")
+    room = theme.money(a.room_today) if a.room_today is not None else "—"
+    theme.kpi_row([
+        ("Open trades", f"{a.open_positions} of {a.max_positions if a.max_positions is not None else '—'}",
+         "recorded in the journal, not closed"),
+        ("Open risk", theme.money(a.open_risk), f"limit {theme.money(a.open_risk_limit)}"
+         if a.open_risk_limit is not None else "limit not set"),
+        ("Lost today", theme.money(-a.loss_today) if a.loss_today else theme.money(0), "closed trades, broker's day"),
+        ("Room left today", room, f"daily limit {limits.daily_loss_limit_percent:g}%"
+         if limits.daily_loss_limit_percent is not None else "daily limit not set"),
+    ])
+    st.caption("Worst case today = losses already closed today + every open trade hitting its stop + this trade "
+               "hitting its stop. A profit earlier in the day gives no extra room. Only trades recorded in the trade "
+               "journal are known here: record each trade you open in MT5.")
+
+
+def _decide(paths: da.Paths, o: op.Opportunity, t: prep.Ticket, account: AccountCheck, now: pd.Timestamp) -> None:
+    st.markdown("**Your decision**")
+    log = ap.DecisionLog(paths.live_dir / op.LOG_FILE)
+    done = log.decision_for(o.strategy, o.setup_id)
+    if done is not None:
+        when = pd.Timestamp(done["decided_at"]).strftime("%H:%M UTC")
+        if done["decision"] == ap.APPROVED:
+            st.success(f"Approved at {when} as ticket {done['preparation_id']}. MarketLab sent nothing to MT5: place "
+                       "the order yourself, then record it in the trade journal.")
+        else:
+            st.info(f"Rejected at {when}: {done['reason']}" + (f" ({done['note']})" if done["note"] else "") + ".")
+        st.caption("The first decision on an opportunity is final and kept permanently.")
+        return
+    if not actions.actions_enabled():
+        st.info("Decisions are switched off on this copy of MarketLab (MARKETLAB_UI_ACTIONS=off).")
+        return
+    st.caption("Approving keeps this ticket and your decision permanently. It places no order: you enter the trade "
+               "in MT5 yourself. Rejecting records why you didn't take it. The first decision is final.")
+    note = st.text_input("Note (optional for approval; needed for a rejection with 'Other')", key="decision_note")
+    left, right = st.columns(2)
+    ready = t.usable and account.ok
+    if left.button("Approve: I will place it in MT5 myself", disabled=not ready, key="prep_approve", type="primary",
+                   help="Needs every ticket check and every account limit to pass."):
+        try:
+            did, pid = log.approve(t, account, now, note)
+        except ap.DecisionRefused as exc:
+            st.error(str(exc))
+        else:
+            st.success(f"Approved: decision {did}, ticket {pid}. Nothing was sent to MT5.")
+    reason = right.selectbox("Reason for rejecting", ap.REJECT_REASONS, key="reject_reason")
+    if right.button("Reject this opportunity", key="prep_reject"):
+        try:
+            did = log.reject(o, reason, note, now, account)
+        except ap.DecisionRefused as exc:
+            st.error(str(exc))
+        else:
+            st.success(f"Rejected: decision {did}.")

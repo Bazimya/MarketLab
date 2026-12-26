@@ -22,8 +22,8 @@ A decision marked **PROVISIONAL** has not yet been confirmed by the owner. Confi
 | Application (UI) | Online and password-protected on the owner's VPS; the server is the main workspace. Research pages plus the live stages 1–9 (research intelligence, experimental versions, improvement proposals, live MT5 prices, live analysis with timeframes, levels and market condition, trade opportunities, trade preparation, trade journal, execution quality). Strategies that failed the out-of-sample check show a red warning on the live pages. Awaiting owner acceptance check |
 | Live feed | Working when MT5 runs on the owner's Mac (connected on 2026-12-26; the market is closed until Sunday 23:00 UTC). Script 1.10 adds MT5's economic calendar and a terminal name; the owner must install it. A second feed from MT5 on the server **could not be made to run** (MT5's copy protection refuses Wine; see "Owner decisions 1A, 2A + 2B and 3A") |
 | Backups | Daily on the server (`/var/backups/marketlab`), latest 2026-12-26. Copies off the server are the owner's step (`deploy/fetch_backup.sh`) |
-| Tests | 621 passing (2026-12-26) |
-| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4 |
+| Tests | 649 passing (2026-12-26) |
+| Product direction | **Permanent product vision adopted 2026-12-26** (`docs/PRODUCT_VISION.md`). **Priority 2 built 2026-12-26:** the continuous research engine (strict option) runs on the server every 30 minutes; see the Research Centre page and "Continuous research engine (Priority 2), strict option". **Priority 3 started 2026-12-26:** market status (open/closed from the broker's own hours), multi-timeframe view, key levels, market condition and opportunity context; see "Live market intelligence (Priority 3), first part". Next: market events (needs a source the owner chooses), feed independence from the Mac (owner decision), then Priority 4. **Priority 4 completed 2026-12-26:** account risk limits, approve/reject decisions and what cancels a setup; see "Trade assistance (Priority 4)" |
 | Owner actions outstanding | Replace the exposed feed key; restart the MT5 feed; confirm commission and swap with one demo trade; copy a backup to the Mac (`deploy/fetch_backup.sh`); install feed script 1.10 in MT5 (it adds the calendar); choose an option for a feed while the Mac is off (keep the Mac awake, a paid Windows VPS, or more investigation). Root password logins on the server were **turned off on 2026-12-26** (owner decision 3A) |
 
 ---
@@ -1604,3 +1604,56 @@ The warning is also kept in each newly recorded opportunity's research basis (fo
 - (c) Investigate further on this server: other Wine builds, CPU or virtualisation settings. Uncertain to work.
 
 **Impact:** Script 1.10 and the receiver accept the new fields; old 1.00 scripts keep working unchanged. The server's SSH settings changed. 2B is not working.
+
+---
+
+### Decision: Trade assistance (Priority 4): account limits, approve or reject, what cancels a setup
+
+**Date:** 2026-12-26
+
+**Decision:** The owner asked to "start priority 4". Most of it already existed from live stages 7–9: entry and exit planning, position sizing, per-trade risk checks, recording executions and analysing them. Checked against `docs/PRODUCT_VISION.md` sections 7–10, four gaps remained. All four are now built:
+
+1. **Account risk limits** (`marketlab/risk/limits.py`, tested by hand calculation). Before a ticket may be approved:
+   - at most `max_open_positions` trades may be open;
+   - all open trades hitting their stops together may lose at most `max_open_risk_percent` of the balance;
+   - the worst case for the day may be at most `daily_loss_limit_percent` of the balance. The worst case is today's closed losses + every open stop + the new trade's stop. A profit earlier in the day gives no extra room, and once today's closed losses reach the limit there is no new trade until the next broker day.
+
+   Reaching a limit exactly is allowed; going above it is refused. An open trade with no stop, or a limit that isn't set, is a refusal, never "no limit". Open trades and today's results come from the trade journal. "Today" is the broker's server day (`config/sessions.yaml`), the day MT5 shows. Each open trade's risk is measured from its recorded entry to its stop, with the configured slippage and commission, the same way a ticket's loss at the stop is estimated.
+2. **Approve or reject** (`marketlab/live/approvals.py`): this replaces "Save this ticket".
+   - Approving needs every ticket check and every account limit to pass. It saves the ticket and the decision in one database transaction, with the account figures at that moment.
+   - Rejecting needs a reason from a fixed list (a note is required with "Other"). It works even when the ticket was refused, so the reason for not trading is recorded too.
+   - The table `trade_decisions` in `live.sqlite` is append-only (database triggers) and holds one decision per opportunity. The first decision is final, so the record can't become a record of hindsight.
+   - Approving places no order: the module imports no network code, and a test checks that for approvals, preparation, the journal and the limits.
+3. **What cancels the setup** (`Ticket.invalidated_if()`), shown on every ticket:
+   - the end of the tested entry window, in London and UTC time;
+   - the bid (buy) or ask (sell) reaching the stop or the take profit before entry;
+   - the live-data checks failing;
+   - MT5's order window showing different values from the ticket.
+4. **Decision counts on Trading results:** opportunities that passed the live-data checks; approved (and whether each became a recorded trade); rejected by reason; undecided; and trades taken without an approved ticket. Counts only: whether the decisions were right is part of the sealed results (stage 9).
+
+**Limit values (chosen by Claude, owner may change):** `daily_loss_limit_percent: 3.5`, `max_open_risk_percent: 2.5`, `max_open_positions: 2`, in `config/research.yaml` under `account`.
+- A 1% ticket's estimated loss at the stop includes slippage, so it is slightly above 1% (101 USD on a 10,000 USD balance in the tests).
+- Limits of exactly 2% and 3% would therefore refuse the second open trade, or the third trade of a day, on the cost margin alone.
+- With these values, two 1% trades may be open together, and after two stopped-out trades that day no third one fits.
+
+These settings are used only by the live pages. They change the settings fingerprint recorded with later experiments, but not any research result.
+
+**Reason:**
+- Vision section 8 asks for configurable daily loss, open risk and position limits, and warnings when a trade exceeds them.
+- Section 9 asks for an explicit approve-or-reject step that can't trigger execution.
+- Section 7 asks for the conditions that invalidate a setup.
+- Section 10 asks for the decisions to be compared with what was traded.
+
+**Alternatives considered:**
+- Warnings only, with approval still possible above a limit. Rejected: a limit that can be clicked past is not a limit. The owner can still change the numbers in the config.
+- Letting a profit earlier in the day add room. Rejected: it encourages risking winnings.
+- Allowing a decision to be changed. Rejected: the first decision is the honest record. A change of mind shows as an approved ticket that was never traded, or a trade without an approved ticket.
+- Strategy-specific cancellation rules. Not added: the frozen rules don't define any beyond the stop, target and time window.
+
+**Impact:**
+- New: `marketlab/risk/limits.py`, `marketlab/live/approvals.py`, `scanner.account_limits()`.
+- Changed: `PreparationLog.insert()`, `Ticket.invalidated_if()` and `Ticket.entry_until`; the "Prepare and decide" section of Trade opportunities; the "Your decisions" section of Trading results.
+- Tickets saved before today have no decision and are counted as "trades without an approved ticket" when traded.
+- Only trades recorded in My trades are known to the limits: a trade opened in MT5 and not recorded is invisible to them.
+- 28 new tests (649 in all). A mutation check caught 21 of 25 deliberate breaks at first. Two of the four survivors were real gaps (room left today below zero, a trade linked to an old ticket); tests were added and now catch both. The other two were equivalent: `>` against `>=` with a one-billionth tolerance, which no input separates.
+

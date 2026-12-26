@@ -26,7 +26,10 @@ so the money at risk stays at the chosen percentage although the price has moved
 Not checked, because MarketLab does not have the numbers: margin and the broker's minimum stop distance. MT5 shows
 both in its order window.
 
-`PreparationLog` keeps each ticket the owner saves (append-only), for stage 8 to link the real trade to.
+`PreparationLog` keeps each ticket the owner approves (append-only; the approval itself is in
+marketlab/live/approvals.py), for stage 8 to link the real trade to. `Ticket.invalidated_if()` lists what cancels the
+setup before it is entered. The account-wide limits (open trades, open risk, daily loss) are checked separately, in
+marketlab/risk/limits.py.
 """
 
 from __future__ import annotations
@@ -77,6 +80,7 @@ class Ticket:
     capped_at_max_lot: bool
     cost_notes: list[str]
     refusals: list[str] = field(default_factory=list)
+    entry_until: Optional[pd.Timestamp] = None   # end of the 15-minute window the research tested
 
     @property
     def usable(self) -> bool:
@@ -85,6 +89,21 @@ class Ticket:
     @property
     def side(self) -> str:
         return "BUY" if self.direction == "long" else "SELL"
+
+    def invalidated_if(self) -> list[str]:
+        """The conditions that cancel this setup before it is entered: if any holds, don't place the order."""
+        closes_on = "bid" if self.direction == "long" else "ask"
+        out = []
+        if self.entry_until is not None:
+            out.append(f"It is {self.entry_until.tz_convert(LONDON):%H:%M} London ({self.entry_until:%H:%M} UTC) or "
+                       "later: the entry window the research tested has closed.")
+        out.append(f"The {closes_on} reaches the stop ({self.stop:.2f}) before you enter.")
+        if self.target is not None:
+            out.append(f"The {closes_on} reaches the take profit ({self.target:.2f}) before you enter: the move "
+                       "has happened without you.")
+        out.append("The live-data checks on this page fail or the MT5 feed stops.")
+        out.append("MT5's order window shows a different volume, stop or take profit than this ticket.")
+        return out
 
     def mt5_steps(self) -> list[str]:
         """The order, step by step, as it is entered in MT5's New Order window."""
@@ -162,7 +181,7 @@ def prepare(o: op.Opportunity, now: pd.Timestamp, data_problems: list[str], feed
                   signal_close=o.signal_close, entry_estimate=entry, stop=o.stop, target=o.target, exit_at=o.exit_at,
                   lots=lots, risk_budget=max(balance, 0.0) * max(risk_percent, 0.0) / 100.0, loss_at_stop=loss,
                   profit_at_target=profit, reward_risk=rr, capped_at_max_lot=sized.capped_at_max_lot,
-                  cost_notes=_cost_notes(costs), refusals=refusals)
+                  cost_notes=_cost_notes(costs), refusals=refusals, entry_until=o.entry_time + op.BAR)
 
 
 # --- saved tickets ----------------------------------------------------------------------------------------------------
@@ -224,17 +243,22 @@ class PreparationLog:
             conn.close()
 
     def save(self, t: Ticket, now: pd.Timestamp) -> int:
+        with self._connect() as conn:
+            return self.insert(conn, t, now)
+
+    @staticmethod
+    def insert(conn: sqlite3.Connection, t: Ticket, now: pd.Timestamp) -> int:
+        """Insert inside the caller's transaction (the approval saves the ticket and its decision together)."""
         if not t.usable:
             raise TicketRefused("; ".join(t.refusals))
-        with self._connect() as conn:
-            cur = conn.execute(
-                "INSERT INTO trade_preparations (saved_at, strategy, version, setup_id, direction, broker_symbol, "
-                "balance, risk_percent, bid, ask, quote_time, signal_close, entry_estimate, stop, target, exit_at, "
-                "lots, risk_budget, loss_at_stop, profit_at_target) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (_iso(now), t.strategy, t.version, t.setup_id, t.direction, t.broker_symbol, t.balance,
-                 t.risk_percent, t.quote.bid, t.quote.ask, _iso(t.quote.time), t.signal_close, t.entry_estimate,
-                 t.stop, t.target, _iso(t.exit_at), t.lots, t.risk_budget, t.loss_at_stop, t.profit_at_target))
-            return int(cur.lastrowid)
+        cur = conn.execute(
+            "INSERT INTO trade_preparations (saved_at, strategy, version, setup_id, direction, broker_symbol, "
+            "balance, risk_percent, bid, ask, quote_time, signal_close, entry_estimate, stop, target, exit_at, "
+            "lots, risk_budget, loss_at_stop, profit_at_target) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (_iso(now), t.strategy, t.version, t.setup_id, t.direction, t.broker_symbol, t.balance,
+             t.risk_percent, t.quote.bid, t.quote.ask, _iso(t.quote.time), t.signal_close, t.entry_estimate,
+             t.stop, t.target, _iso(t.exit_at), t.lots, t.risk_budget, t.loss_at_stop, t.profit_at_target))
+        return int(cur.lastrowid)
 
     def entries(self) -> pd.DataFrame:
         with self._connect() as conn:

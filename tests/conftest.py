@@ -75,7 +75,8 @@ def ready_config_dir(config_dir: Path) -> Path:
     edit_yaml(config_dir / "sessions.yaml", lambda d: d.update({"broker_server_timezone": "Etc/UTC"}))
 
     def research(d):
-        d["account"] = {"currency": "USD", "starting_balance": 10000.0, "risk_per_trade_percent": 1.0}
+        d["account"] = {"currency": "USD", "starting_balance": 10000.0, "risk_per_trade_percent": 1.0,
+                        "daily_loss_limit_percent": 3.5, "max_open_risk_percent": 2.5, "max_open_positions": 2}
         d["periods"] = {
             "development": {"start": "2024-01-01", "end": "2024-06-30"},
             "validation": {"start": "2024-07-01", "end": "2024-09-30"},

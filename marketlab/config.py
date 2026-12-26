@@ -248,6 +248,10 @@ class AccountSettings(StrictModel):
     currency: Optional[str] = None
     starting_balance: Optional[float] = Field(default=None, gt=0)
     risk_per_trade_percent: Optional[float] = Field(default=None, gt=0, le=100)
+    # Account limits for live trades (marketlab/risk/limits.py). Not used by the research or the backtests.
+    daily_loss_limit_percent: Optional[float] = Field(default=None, gt=0, le=100)
+    max_open_risk_percent: Optional[float] = Field(default=None, gt=0, le=100)
+    max_open_positions: Optional[int] = Field(default=None, ge=1)
 
 
 class CostStress(StrictModel):

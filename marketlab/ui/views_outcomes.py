@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from marketlab.config import load_config
+from marketlab.live import approvals as ap
 from marketlab.live import journal as j
 from marketlab.live import opportunities as op
 from marketlab.live import outcomes as oc
@@ -49,6 +50,26 @@ def _execution(e: dict, max_risk: float) -> None:
     ])
     for w in e["warnings"]:
         theme.verdict_banner("INCONCLUSIVE", [w], kind="Check")
+
+
+def _decisions(d: dict) -> None:
+    st.subheader("Your decisions")
+    st.caption("Every opportunity that passed the live-data checks, and what you decided. Counts only: whether the "
+               "decisions were right is part of the sealed results.")
+    theme.kpi_row([
+        ("Opportunities", str(d["opportunities"]), "passed the live-data checks"),
+        ("Approved", str(d["approved"]), f"{d['approved_recorded']} recorded as trades, "
+                                         f"{d['approved_not_recorded']} not (yet)"),
+        ("Rejected", str(d["rejected"]), "reasons below" if d["rejected"] else "none"),
+        ("No decision", str(d["undecided"]), "seen but neither approved nor rejected"),
+    ])
+    if d["rejected_by_reason"]:
+        st.dataframe(pd.DataFrame({"Reason": list(d["rejected_by_reason"]),
+                                   "Rejected": list(d["rejected_by_reason"].values())}),
+                     hide_index=True, width="stretch")
+    if d["trades_without_approval"]:
+        theme.note(f"{d['trades_without_approval']} recorded trade(s) don't come from an approved ticket: they were "
+                   "taken without MarketLab's checks, or before approvals existed (26 Dec 2026).")
 
 
 def _results(paths: da.Paths, items, seal: oc.Seal, start, end, min_trades: int) -> None:
@@ -118,5 +139,6 @@ def page_outcomes(paths: da.Paths) -> None:
     else:
         _execution(oc.execution(items, opportunities, max_risk, commission_configured=spec.commission.type != "none",
                                 swap_free=spec.swap.is_swap_free()), max_risk)
+    _decisions(ap.decision_summary(ap.DecisionLog(live_file).entries(), opportunities, book.trades()))
     seal = oc.seal_state(da.holdout_events(paths), holdout.start, holdout.end, pd.Timestamp.now(tz="UTC").date())
     _results(paths, items, seal, holdout.start, holdout.end, int(config.research.acceptance_criteria.min_trades))

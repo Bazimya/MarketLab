@@ -429,7 +429,7 @@ def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path
     assert any("Failed out-of-sample check" in m.value for m in at.markdown)        # badge on the card
     assert any(e.label == "The market at the signal" for e in at.expander)        # context as of the signal bar
     assert any("Market condition at the signal:" in m.value for m in at.markdown)
-    save = next(b for b in at.button if b.key == "prep_save")
+    save = next(b for b in at.button if b.key == "prep_approve")
     assert save.disabled
 
     next(n for n in at.number_input if n.key == "prep_balance").set_value(10_000.0).run()
@@ -441,14 +441,82 @@ def test_prepare_a_trade_shows_the_mt5_ticket_and_saves_it(monkeypatch, tmp_path
     # At the stop: (5.65 + 0.05) x 100 x 0.17 = 96.90, plus the test config's commission 7.00/lot x 0.17 = 1.19.
     assert "−98.09 USD" in text
     assert "157.76 USD" in text                                   # (2110.00 - 2100.65) x 100 x 0.17 - 1.19
-    next(b for b in at.button if b.key == "prep_save").click().run()
-    assert not at.exception, at.exception
-    assert any("Saved as ticket 1" in s.value and "Nothing was sent" in s.value for s in at.success)
-    assert at.dataframe[-1].value["Lots"].tolist() == [0.17]
+    assert "Account limits: PASS" in text and "0 of 2" in text
+    assert "This setup is cancelled if" in text and "The bid reaches the stop (2095.00) before you enter." in text
 
     next(n for n in at.number_input if n.key == "prep_risk").set_value(0.0).run()
     assert any("above 0%" in m.value for m in at.markdown)
-    assert next(b for b in at.button if b.key == "prep_save").disabled
+    assert next(b for b in at.button if b.key == "prep_approve").disabled
+    next(n for n in at.number_input if n.key == "prep_risk").set_value(1.0).run()
+
+    next(t for t in at.text_input if t.key == "decision_note").set_value("clean break").run()
+    next(b for b in at.button if b.key == "prep_approve").click().run()
+    assert not at.exception, at.exception
+    assert any("Approved: decision 1, ticket 1" in s.value and "Nothing was sent" in s.value for s in at.success)
+    assert at.dataframe[-1].value["Lots"].tolist() == [0.17]                     # the ticket the approval saved
+    decided = at.dataframe[-2].value
+    assert decided["Decision"].tolist() == ["approved"] and decided["Note"].tolist() == ["clean break"]
+    at.run()
+    assert not at.exception, at.exception
+    assert not any(b.key in ("prep_approve", "prep_reject") for b in at.button)  # the first decision is final
+    assert any("Approved at" in s.value and "place the order yourself" in s.value for s in at.success)
+
+
+def test_rejecting_an_opportunity_is_recorded_with_its_reason_and_limits_block_approval(
+        monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
+    from datetime import datetime, timezone
+
+    from marketlab.live import opportunities as op
+    from marketlab.live import scanner
+    from marketlab.live.feed import LiveStore
+    from marketlab.timeutils import parse_server_timezone
+
+    paths, dataset_id = _ready_dataset(tmp_path, ready_config_dir)
+    live_dir = tmp_path / "live"
+    monkeypatch.setenv("MARKETLAB_LIVE_DIR", str(live_dir))
+    now = datetime.now(timezone.utc)
+    bar = int((pd.Timestamp(now).floor("15min") - pd.Timedelta(minutes=15)).value // 10**9)
+    LiveStore(live_dir / "live.sqlite").accept_message(
+        {"version": 1, "symbol": "XAUUSD.m", "timeframe": "M15", "bars": [[bar, 2100.0, 2101.0, 2099.0, 2100.5, 5, 20]],
+         "quote": {"bid": 2100.4, "ask": 2100.6, "server_time": int(now.timestamp()) - 2}},
+        parse_server_timezone("Etc/UTC"))
+    # A buy whose entry window is open now (the scan itself is tested in tests/test_live/test_opportunities.py).
+    t_now = pd.Timestamp(now)
+    opp = op.Opportunity("MLH-1", "0.1", "MLH1-test-long", "long", t_now - pd.Timedelta(minutes=18),
+                         t_now - pd.Timedelta(minutes=3), 2100.2, 2095.0, 2110.0, t_now + pd.Timedelta(hours=5), "test")
+    monkeypatch.setattr(scanner, "run", lambda paths, now=None, record=True: op.Scan(t_now, [], [opp], 0))
+    monkeypatch.setattr(scanner, "standings", lambda paths: {"MLH-1": op.standing(
+        "FAIL", None, "FAIL", "2020-2022 out-of-sample check")})
+
+    at = _sign_in(_app(monkeypatch, tmp_path, auth.hash_password(PASSWORD, iterations=1000),
+                       ready_config_dir).run(), PASSWORD)
+    at.sidebar.radio[0].set_value("Trade opportunities").run()
+    assert not at.exception, at.exception
+    from marketlab.live import journal as j
+    from marketlab.instruments.model import InstrumentModel
+
+    # Two trades already open in the journal: the limit of 2 at a time blocks approval, never the rejection.
+    gold = InstrumentModel("XAUUSD", 0.01, 1.0, 2, 0.01, 100.0, 0.01, "USD", "test")
+    book = j.Journal(live_dir / "live.sqlite")
+    for _ in range(2):
+        book.record_open(j.OpenRecord(direction="long", opened_at=t_now - pd.Timedelta(hours=1), entry_price=2100.0,
+                                      lots=0.01, stop=2099.0, target=2102.0), gold, t_now)
+    next(n for n in at.number_input if n.key == "prep_balance").set_value(10_000.0).run()
+    text = " ".join(m.value for m in at.markdown)
+    assert "Ticket: PASS" in text and "Account limits: FAIL" in text
+    assert "You have 2 open trade(s); the limit is 2 at a time." in text and "2 of 2" in text
+    assert next(b for b in at.button if b.key == "prep_approve").disabled
+
+    next(s for s in at.selectbox if s.key == "reject_reason").set_value("Other").run()
+    next(b for b in at.button if b.key == "prep_reject").click().run()
+    assert any("write the reason in the note" in e.value for e in at.error)       # 'Other' needs a note
+    next(t for t in at.text_input if t.key == "decision_note").set_value("already two trades open").run()
+    next(b for b in at.button if b.key == "prep_reject").click().run()
+    assert not at.exception, at.exception
+    assert any("Rejected: decision 1." in s.value for s in at.success)
+    at.run()
+    assert any("Rejected at" in i.value and "already two trades open" in i.value for i in at.info)
+    assert not any(b.key in ("prep_approve", "prep_reject") for b in at.button)
 
 
 def test_my_trades_page_records_closes_and_corrects_a_trade(monkeypatch, tmp_path: Path, ready_config_dir: Path) -> None:
@@ -531,6 +599,8 @@ def test_trading_results_page_seals_results_until_a_recorded_early_opening(monke
     text = " ".join(m.value for m in at.markdown)
     assert "How the trading was done" in [h.value for h in at.subheader]
     assert "Sealed" in text and "31 Dec 2099" in text
+    assert "Your decisions" in [h.value for h in at.subheader]
+    assert "1 recorded trade(s) don" in text and "come from an approved ticket" in text
     assert "196.60" not in text and not at.dataframe                       # no result anywhere while sealed
 
     def widget(kind, key):
